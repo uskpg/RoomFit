@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7f2">
+  <title>기숙사 방 배치도</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="brand"><span class="brand-icon" aria-hidden="true"></span> 기숙사 방 배치도</div>
+    <span class="school">대덕소프트웨어마이스터고 · 2인실</span>
+  </header>
+  <main>
+    <section id="landing" class="landing" aria-labelledby="intro-title">
+      <div class="hero-copy">
+        <p class="eyebrow">대덕소마고 기숙사</p>
+        <h1 id="intro-title">내 방 가구,<br>어디에 둘까?</h1>
+        <p class="lede">침대, 옷장, 사물함을 3D로 옮겨 보세요.<br>가구를 움직이기 전에 방 배치를 확인할 수 있어요.</p>
+        <button id="start" class="primary" type="button" disabled>방 꾸미기 <span aria-hidden="true">↗</span></button>
+        <p id="load-error" role="alert" hidden>3D 화면을 열 수 없어요. 브라우저 설정에서 그래픽 가속을 확인해 주세요.</p>
+      </div>
+      <div id="preview" class="preview">
+        <p class="preview-tag">2인실 · 왼쪽 욕실형</p>
+        <p class="preview-size">실내 260 × 590 cm</p>
+      </div>
+    </section>
+    <section id="editor" class="editor" aria-labelledby="editor-title" hidden>
+      <div class="editor-heading">
+        <div><button type="button" id="back" class="back">← 처음으로</button>
+        <h1 id="editor-title" tabindex="-1">방 꾸미기</h1></div>
+        <label class="layout-label" for="layout">방 구조
+          <select id="layout">
+            <option value="left">왼쪽 욕실형</option>
+            <option value="right">오른쪽 욕실형</option>
+          </select>
+        </label>
+      </div>
+      <div class="workspace">
+        <div id="viewport" class="viewport">
+          <div class="view-tools" role="group" aria-label="보기 방식">
+            <button id="view-3d" type="button" aria-pressed="true">3D</button>
+            <button id="view-top" type="button" aria-pressed="false">위에서</button>
+            <button id="orbit" type="button" aria-label="3D 시점 90도 회전" title="3D 시점 90도 회전">↻ 시점</button>
+          </div>
+          <div class="zoom-tools" role="group" aria-label="화면 확대와 축소">
+            <button id="zoom-out" type="button" aria-label="축소">−</button>
+            <button id="zoom-reset" type="button" title="전체 보기" aria-label="전체 보기">100%</button>
+            <button id="zoom-in" type="button" aria-label="확대">+</button>
+          </div>
+          <button id="pan" type="button" aria-pressed="false" hidden>화면 이동</button>
+          <p id="hint" class="view-hint">가구를 끌어 배치 · 빈 곳을 끌어 시점 회전</p>
+        </div>
+        <aside class="controls" aria-label="가구 배치 도구">
+          <div>
+            <h2>가구 선택</h2>
+            <div id="furniture-list" class="furniture-list" role="group" aria-label="가구 목록"></div>
+          </div>
+          <div class="adjust">
+            <h2 id="selection">배치 조정</h2>
+            <button type="button" id="door" class="reset" hidden>문 열기</button>
+            <div class="adjust-row"><span>이동 <small>10 cm</small></span>
+              <div class="directions" role="group" aria-label="가구 이동">
+                <button type="button" data-move="0,-10" aria-label="창문 방향으로 이동">↑</button>
+                <button type="button" data-move="-10,0" aria-label="왼쪽으로 이동">←</button>
+                <button type="button" data-move="0,10" aria-label="현관 방향으로 이동">↓</button>
+                <button type="button" data-move="10,0" aria-label="오른쪽으로 이동">→</button>
+              </div>
+            </div>
+            <div class="adjust-row"><span>회전 <small>22.5°</small></span>
+              <div class="rotate" role="group" aria-label="가구 회전">
+                <button type="button" data-turn="-1" aria-label="시계 반대 방향으로 회전">↶</button>
+                <button type="button" data-turn="1" aria-label="시계 방향으로 회전">↷</button>
+              </div>
+            </div>
+            <p id="status" class="status" role="status"></p>
+          </div>
+          <button type="button" id="reset" class="reset">기본 배치로 되돌리기</button>
+        </aside>
+      </div>
+      <p class="footnote">도면 기준 260 × 590 cm · 도면에 없는 높이는 추정값입니다.</p>
+    </section>
+  </main>
+</body>
+</html>
