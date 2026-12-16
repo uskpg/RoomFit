@@ -73,7 +73,7 @@ THE SOFTWARE.
   }
   const sinkCenter = washStart + .5 + ledgeLength / 2;
   const STEP = 10;
-  const dragStep = STEP / 4;
+  const dragStep = 1;
   const TURN = Math.PI / 8;
   const defaults = [
     { name: "침대 1", type: "bed", style:"quilt", duvet:"fold", x: 50, z: 100, width: 100, depth: 200, turn: 0 },
@@ -124,6 +124,7 @@ THE SOFTWARE.
   let editing = false;
   let selected = 0;
   let active = null;
+  let hovered = null;
   let original = null;
   let drag = null;
 
@@ -962,7 +963,8 @@ THE SOFTWARE.
     // 기본 배치의 옷장 2에서 창가 방향으로 10cm를 비운다.
     const wardrobe = defaults.find(item => item.type === "wardrobe" && item.turn === 4);
     const outletZ = wardrobe.z - wardrobe.width/2 - 10 - 7.5/2;
-    pair(shell.left,0,outletZ,Math.PI/2,1);
+    const leftWardrobe = defaults.find(item => item.type === "wardrobe" && item.turn === 8);
+    pair(shell.left,0,leftWardrobe.z - leftWardrobe.depth/2 - 10 - 7.5/2,Math.PI/2,1);
     pair(shell.right,ROOM.width,outletZ,-Math.PI/2,-1);
     pair(shell.left,0,48,Math.PI/2,-1);
     pair(shell.right,ROOM.width,48,-Math.PI/2,1);
@@ -2277,12 +2279,17 @@ THE SOFTWARE.
     paperHolder.rotation.y = side === "left" ? 0 : Math.PI;
     room.position.x = side === "left" ? 0 : ROOM.width;
 
+    const interaction = get("interaction-key");
+    const furniture = active?.model.userData;
+    interaction.hidden = !furniture?.doors && !furniture?.lid;
+    interaction.textContent = furniture?.doors
+      ? (furniture.doors.length > 1 ? "문 위에서 E · 열기/닫기" : "E · 문 열기/닫기")
+      : furniture?.lid ? (layouts[side][selected].lidOff ? "E · 뚜껑 끼우기" : "E · 뚜껑 빼기") : "";
     outline.visible = editing && original !== null;
     layouts[side].forEach((item, index) => {
       if (item.type === "bin") {
         models[index].userData.opening.visible = !!item.lidOff;
         models[index].userData.lid.visible = !item.lidOff;
-        get("bin-lid").textContent = item.lidOff ? "뚜껑 끼우기" : "뚜껑 빼기";
       }
       models[index].visible = !item.stored;
       if (item.type === "bed") dressBed(models[index],item);
@@ -2290,6 +2297,11 @@ THE SOFTWARE.
       models[index].rotation.y = -item.turn * TURN;
     });
     refreshInventory();
+    updateOutline();
+    draw();
+  }
+
+  function updateOutline() {
     const item = layouts[side][selected];
     const [[ax, az], [bx, bz]] = axes(item);
     const vertices = outline.geometry.attributes.position;
@@ -2300,7 +2312,16 @@ THE SOFTWARE.
     });
     vertices.needsUpdate = true;
     outline.geometry.computeBoundingSphere();
-    draw();
+  }
+
+  let motionPending = false;
+  function drawMotion() {
+    if (motionPending) return;
+    motionPending = true;
+    requestAnimationFrame(() => {
+      motionPending = false;
+      renderer.render(scene, camera);
+    });
   }
 
   let zoom = 1;
@@ -2319,15 +2340,15 @@ THE SOFTWARE.
     if (ceilingView) { hint.textContent = "천장 · 확대 후 끌어서 이동"; return; }
     if (active) {
       const keys = [];
-      if (active.model.userData.doors) keys.push("손잡이 클릭 · 문 열기/닫기");
-      if (active.model.userData.lid) keys.push("뚜껑 클릭 · 분리 / 통 클릭 · 다시 끼우기");
+      if (active.model.userData.doors) keys.push("손잡이 클릭 또는 E · 문 열기/닫기");
+      if (active.model.userData.lid) keys.push("E · 뚜껑 분리/장착");
       if (original) keys.push("방향키 이동", "Q/R 회전", "Enter 배치", "Esc 취소");
       hint.textContent = [active.name, ...keys].join(" · ");
       return;
     }
     hint.textContent = panMode || topView
-      ? "가구 이동 · 손잡이와 설비는 클릭 · 확대 후 빈 곳을 끌어 화면 이동"
-      : "가구 이동 · 손잡이와 설비는 클릭 · 빈 곳을 끌어 시점 회전";
+      ? "가구 이동 · 손잡이와 설비는 클릭 또는 E · 확대 후 빈 곳을 끌어 화면 이동"
+      : "가구 이동 · 손잡이와 설비는 클릭 또는 E · 빈 곳을 끌어 시점 회전";
   }
   get("pan").onclick = () => setPanMode(!panMode);
 
@@ -2413,9 +2434,9 @@ THE SOFTWARE.
   }
 
   const status = get("status");
-  const actions = ["bin-lid", "lid", "flush", "tap", "spray", "restroom-door", "shower-door", "window-slide", "blind-toggle"];
+  const actions = ["lid", "flush", "tap", "spray", "restroom-door", "shower-door", "window-slide", "blind-toggle"];
   const targets = models.map((model, index) => ({
-    model, index, name: defaults[index].name, action: model.userData.lid ? "bin-lid" : null
+    model, index, name: defaults[index].name
   }));
   targets.push(
     { model: blind, name: "블라인드", action: "blind-toggle" },
@@ -2488,7 +2509,6 @@ THE SOFTWARE.
     updateScene();
     updateHint();
   }
-  get("bin-lid").onclick = () => toggleLid(selected);
 
   function toggleDoor(index,hinge) {
     const item = layouts[side][index];
@@ -2529,6 +2549,7 @@ THE SOFTWARE.
   duvetPicker.addEventListener("change",changeBedding);
 
   function select(target) {
+    hovered = null;
     if (transfer) endTransfer(false);
     if (drag) {
       drag=null;
@@ -2559,7 +2580,7 @@ THE SOFTWARE.
     if (original) {
       say(original.width + " × " + original.depth + " cm · 방향키 10cm · 회전 22.5°");
     } else {
-      say("가구는 끌어서 이동 · 손잡이와 설비는 클릭으로 조작");
+      say("가구는 끌어서 이동 · 손잡이와 설비는 클릭 또는 E로 조작");
     }
     updateScene();
     updateHint();
@@ -2581,9 +2602,27 @@ THE SOFTWARE.
       if (event.code==="Escape") endTransfer(false);
       return;
     }
-    if (!editing || !active || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+    if (!editing || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
     if (event.target.closest?.("select, input, textarea, [contenteditable=true]")) return;
     const key = event.code;
+    if (key === "KeyE") {
+      if (event.repeat || drag || fixturePress || panStart || orbitStart || ceilingView) return;
+      const target = hovered || active;
+      if (!target || layouts[side][target.index]?.stored) return;
+      event.preventDefault();
+      if (target.index === undefined) {
+        interactFixture(target);
+      } else if (target.model.userData.lid) {
+        toggleLid(target.index);
+      } else {
+        const doors = target.model.userData.doors;
+        const hinge = target.control?.hinge || (doors?.length===1 && doors[0]);
+        if (hinge) toggleDoor(target.index,hinge);
+        else if (doors) say("열거나 닫을 신발장 문 위에 마우스를 놓고 E를 누르세요.");
+      }
+      return;
+    }
+    if (!active) return;
     if (key === "Enter" && event.target.tagName === "BUTTON") return;
     const directions = { ArrowLeft: [-10, 0], ArrowRight: [10, 0], ArrowUp: [0, -10], ArrowDown: [0, 10] };
     if (original && directions[key]) {
@@ -2599,7 +2638,9 @@ THE SOFTWARE.
     event.preventDefault();
   });
 
-  get("actions").addEventListener("click", () => canvas.focus({ preventScroll: true }));
+  get("actions").addEventListener("click", event => {
+    if (!event.target.closest("label, select, option")) canvas.focus({ preventScroll: true });
+  });
 
   function fits(item,index=selected) {
     return canPlace(item, index) &&
@@ -2642,7 +2683,11 @@ THE SOFTWARE.
     }
     layouts[side][selected] = item;
     say(message);
-    updateScene();
+    const model = models[selected];
+    model.position.set(item.x, item.type === "shoe" && item.z > entryStart ? -stepHeight : 0, item.z);
+    model.rotation.y = -item.turn * TURN;
+    updateOutline();
+    drawMotion();
   }
 
   function move(dx, dz) {
@@ -2670,6 +2715,32 @@ THE SOFTWARE.
   }
 
   const inventory = get("inventory");
+  const inventoryToggle = get("inventory-toggle");
+  const inventoryBody = get("inventory-body");
+  function expandInventory(open) {
+    inventory.dataset.open = String(open);
+    inventoryToggle.setAttribute("aria-expanded",String(open));
+    inventoryToggle.setAttribute("aria-label","가구 보관함 "+(open?"접기":"펼치기"));
+    inventoryBody.inert = !open;
+  }
+  inventoryToggle.onclick = () => expandInventory(inventory.dataset.open!=="true");
+
+  function revealStored() {
+    expandInventory(true);
+    inventoryBody.scrollTop=0;
+  }
+
+  get("store-all").onclick = () => {
+    if (drag || transfer) return;
+    const items=layouts[side];
+    const count=items.filter(item=>!item.stored).length;
+    if (!count) return;
+    layouts[side]=items.map(item=>({...item,stored:true}));
+    finishSelection(false);
+    revealStored();
+    say("가구 "+count+"개를 보관했어요. 아이콘을 방으로 끌어 놓으세요.");
+  };
+
   let transfer = null;
   function inside(element, event) {
     const r = element.getBoundingClientRect();
@@ -2723,15 +2794,17 @@ THE SOFTWARE.
   let stockState = "";
   function refreshInventory() {
     const items = layouts[side];
-    const state = items.map(i=>[!!i.stored,i.open||0,i.style,i.duvet,!!i.lidOff].join("/")).join("|");
+    const state = items.map(i=>[!!i.unused,!!i.stored,i.open||0,i.style,i.duvet,!!i.lidOff].join("/")).join("|");
     if (state===stockState) return;
     stockState=state;
-    const count = items.filter(i=>i.stored).length;
-    get("stored-count").textContent = count+" / "+items.length;
+    const total = items.filter(i=>!i.unused).length;
+    const count = items.filter(i=>i.stored && !i.unused).length;
+    get("stored-count").textContent = count+" / "+total;
+    get("store-all").disabled = count===total;
     get("empty-stock").hidden = count>0;
     items.forEach((item,i)=>{
-      get("stock-"+i).hidden = !item.stored;
-      if (!item.stored) return;
+      get("stock-"+i).hidden = !item.stored || !!item.unused;
+      if (!item.stored || item.unused) return;
       const piece = get("piece-"+i), action = get("store-"+i);
       renderPiece(i,item);
       get("size-"+i).textContent=item.width+" × "+item.depth+" cm";
@@ -2742,14 +2815,11 @@ THE SOFTWARE.
     });
   }
 
-  get("store-selected").onclick = ()=>{
-    if (original && !transfer && !drag) storePiece(selected);
-  };
 
   function storePiece(i, item = layouts[side][i]) {
     layouts[side][i] = {...item,stored:true};
     finishSelection(false);
-    inventory.scrollTop=inventory.scrollLeft=0;
+    revealStored();
     say(item.name+" 보관 완료 · 방으로 끌어 다시 놓으세요.");
   }
 
@@ -2799,7 +2869,7 @@ THE SOFTWARE.
     models[i].visible=true;
     models[i].position.set(candidate.x,item.type==="shoe" && candidate.z>entryStart ? -stepHeight : 0,candidate.z);
     say(valid ? "놓아서 배치 · Esc 취소" : "배치할 수 없는 위치입니다.",!valid);
-    draw();
+    drawMotion();
   }
 
   function endTransfer(commit) {
@@ -2813,7 +2883,7 @@ THE SOFTWARE.
     }
   }
 
-  defaults.forEach((_,i)=>{
+  function bindStock(i) {
     const piece = get("piece-"+i);
     get("store-"+i).onclick = ()=>{
       if (transfer || drag) return;
@@ -2853,28 +2923,55 @@ THE SOFTWARE.
         else select(targets[i]);
       }
     };
-  });
+  }
+  defaults.forEach((_,i)=>bindStock(i));
 
-  function furnitureControl(target,hit) {
+  // 두 구조에서 추가 모델을 공유하고 배치 상태는 따로 관리한다.
+  function addItem(type) {
+    if (drag || transfer) return;
+    select(null);
+    const items = layouts[side];
+    const base = defaults.find(item=>item.type===type);
+    let i = items.findIndex(item=>item.unused && item.type===type);
+    if (i < 0) {
+      i = models.length;
+      const number = items.filter(item=>item.type===type).length + 1;
+      const item = {...base, name:base.name+" "+number, stored:true, unused:true};
+      layouts.left.push(item);
+      layouts.right.push(mirror(item));
+      const model = buildFurniture(item,i);
+      models.push(model);
+      targets.splice(i,0,{model,index:i,name:item.name});
+      const card = get("stock-"+defaults.indexOf(base)).cloneNode(true);
+      card.id = "stock-"+i;
+      for (const node of card.querySelectorAll("[id]")) node.id=node.id.replace(/\d+$/,String(i));
+      card.querySelector("span").textContent=item.name;
+      get("stock-0").parentElement.append(card);
+      bindStock(i);
+    }
+    items[i].unused=false;
+    updateScene();
+    restorePiece(i);
+  }
+  for (const type of ["bin","basket"]) get("add-"+type).onclick=()=>addItem(type);
+
+  function furnitureControl(target,hit,wholeDoor) {
     const {index,model} = target;
     const item = layouts[side][index];
-    if (model.userData.lid) {
-      const p = model.worldToLocal(hit.point.clone());
-      if (item.lidOff || p.y>=26.9) return {index,lid:true};
-    }
+
     for (let node=hit.object;node && node!==model;node=node.parent) {
       if (!node.userData.bit) continue;
       const p = node.worldToLocal(hit.point.clone());
       const grip = node.userData.grip;
       // 열린 문은 손잡이가 반대쪽을 향해도 문짝을 눌러 닫을 수 있다.
-      if ((item.open & node.userData.bit) ||
+      if (wholeDoor || (item.open & node.userData.bit) ||
           (Math.abs(p.x-grip.x)<=grip.w && Math.abs(p.y-grip.y)<=grip.h))
         return {index,hinge:node};
     }
     return null;
   }
 
-  function pickTarget(event) {
+  function pickTarget(event,wholeDoor=false) {
     pointRay(event);
     let nearest = Infinity;
     let result = null;
@@ -2889,17 +2986,26 @@ THE SOFTWARE.
       });
       if (hit && hit.distance < nearest) {
         nearest = hit.distance;
-        const control = target.index===undefined ? null : furnitureControl(target,hit);
+        const control = target.index===undefined ? null : furnitureControl(target,hit,wholeDoor);
         result = control ? {...target,control} : hit.object.userData.flush ? {...target,action:"flush"} : target;
       }
     }
     return result;
   }
 
+  function interactFixture(hit) {
+    if (hit.light) return toggleLight(hit.light);
+    get(hit.action).click();
+    if (hit.action==="lid" || hit.action==="flush")
+      say("변기 본체 · 뚜껑 열고 닫기 / 물탱크 · 물 내리기");
+  }
+
+  canvas.addEventListener("pointerleave",()=>{ hovered=null; });
   let fixturePress = null;
   canvas.addEventListener("pointerdown", (event) => {
     if (fixturePress || transfer || !editing || event.button !== 0 || drag || panStart || orbitStart) return;
     canvas.focus({ preventScroll: true });
+    hovered=null;
     const hit = ceilingView ? null : pickTarget(event);
     if (hit && hit.index === undefined && !event.shiftKey) {
       if (active) finishSelection(false);
@@ -2917,7 +3023,10 @@ THE SOFTWARE.
       }
       return;
     }
-    if (!hit.control) select(hit);
+    if (!hit.control) {
+      select(hit);
+      if (hit.model.userData.doors?.length>1) hovered=pickTarget(event,true);
+    }
     canvas.setPointerCapture(event.pointerId);
     drag = { id: event.pointerId, point: ray.ray.intersectPlane(dragPlane, new THREE.Vector3()),
       item: layouts[side][hit.index], dx: 0, dz: 0, control:hit.control, x:event.clientX,y:event.clientY };
@@ -2933,7 +3042,8 @@ THE SOFTWARE.
       else if (zoom>1) panStart={x,y,id,panX,panY};
     }
     if (!drag && !orbitStart && !panStart && event.pointerType !== "touch") {
-      const target = pickTarget(event);
+      const target = ceilingView ? null : pickTarget(event,true);
+      hovered = target;
       canvas.style.cursor = target ? "pointer" : "grab";
       return;
     }
@@ -2981,10 +3091,8 @@ THE SOFTWARE.
       const {hit,x,y}=fixturePress;
       fixturePress=null;
       if (Math.hypot(event.clientX-x,event.clientY-y)>=6) return;
-      if (hit.light) return toggleLight(hit.light);
-      get(hit.action).click();
-      if (hit.action==="lid" || hit.action==="flush")
-        say("변기 본체 · 뚜껑 열고 닫기 / 물탱크 · 물 내리기");
+      hovered=hit;
+      interactFixture(hit);
       return;
     }
     if (drag?.control && drag.id===event.pointerId) {
@@ -2993,8 +3101,8 @@ THE SOFTWARE.
       drag=null;
       if (inside(inventory,event)) return storePiece(index);
       if (!click) return;
-      if (hinge) toggleDoor(index,hinge);
-      else toggleLid(index);
+      hovered={...targets[index],control:{hinge}};
+      toggleDoor(index,hinge);
       return;
     }
     if (drag && drag.id===event.pointerId && inside(inventory,event))
@@ -3010,6 +3118,7 @@ THE SOFTWARE.
   });
 
   function showView(top, ceiling = false) {
+    hovered=null;
     ceilingView = ceiling;
     changeZoom(1);
     topView = top;
@@ -3041,7 +3150,8 @@ THE SOFTWARE.
     syncWindow(true);
     syncBlind(true);
     syncBathroomDoors(true);
-    layouts[side] = defaults.map(side === "left" ? (item) => ({ ...item }) : mirror);
+    const extras = layouts[side].slice(defaults.length).map(item=>({...item,stored:true,unused:true,lidOff:false}));
+    layouts[side] = defaults.map(side === "left" ? (item) => ({ ...item }) : mirror).concat(extras);
     select(null);
     say("기본 배치로 되돌렸어요.");
   });
