@@ -113,12 +113,43 @@ THE SOFTWARE.
   const mirror = (item) => ({ ...item, x: ROOM.width - item.x, turn: -item.turn });
   defaults.push({ name: "신발장", type: "shoe", x: shoeCabinet.x, z: shoeCabinet.z,
     width: shoeWidth, depth: cabinetDepth, turn: -4 });
-  defaults.push({name:"파란 바구니",type:"basket",width:44,depth:34,x:26,z:224,turn:0});
+  defaults.push({name:"파란 바구니",type:"basket",width:52,depth:39,x:26,z:224,turn:0});
   const layouts = {
     left: defaults.map((item) => ({ ...item })),
     right: defaults.map(mirror)
   };
   let side = "left";
+  let copiedFurniture = null;
+  const histories = {};
+  for (const key of Object.keys(layouts)) {
+    histories[key] = {past:[], current:JSON.stringify(layouts[key]), future:[]};
+  }
+
+  // 드래그 중에는 기록하지 않고 놓았을 때 한 번만 저장한다.
+  function recordLayout() {
+    const history = histories[side];
+    const next = JSON.stringify(layouts[side]);
+    if (next === history.current) return;
+    history.past.push(history.current);
+    if (history.past.length > 100) history.past.shift();
+    history.current = next;
+    history.future.length = 0;
+  }
+
+  function restoreHistory(redo) {
+    const history = histories[side];
+    const source = redo ? history.future : history.past;
+    if (!source.length) return say(redo ? "다시 실행할 작업이 없어요." : "취소할 작업이 없어요.");
+    (redo ? history.past : history.future).push(history.current);
+    history.current = source.pop();
+    const saved = JSON.parse(history.current);
+    // 이후에 생성된 모델의 슬롯은 다른 방 구조에서도 같은 번호를 쓴다.
+    layouts[side] = layouts[side].map((item,i)=>saved[i] ?? {...item,stored:true,unused:true});
+    const keep = original && !layouts[side][selected].stored;
+    select(null);
+    if (keep) select(targets[selected]);
+    say(redo ? "다시 실행했어요." : "실행을 취소했어요.");
+  }
   let topView = false;
   let ceilingView = false;
   let editing = false;
@@ -294,9 +325,9 @@ THE SOFTWARE.
   scene.add(room);
 
 
-  const defaultAngle = Math.PI / 4;
+  const defaultAngle = () => side === "left" ? Math.PI / 4 : -Math.PI / 4;
   const defaultTilt = Math.atan2(715, 720);
-  let angle = defaultAngle;
+  let angle = defaultAngle();
   let tilt = defaultTilt;
   let orbitStart = null;
   let panMode = false;
@@ -308,6 +339,9 @@ THE SOFTWARE.
     room.add(face);
   }
 
+  const windowCorners = [new THREE.Group(), new THREE.Group()];
+  shell.windows.add(...windowCorners);
+
   // 반전형도 방 안의 좌표로 카메라 방향을 판정한다.
   function updateWalls() {
     const dx = (camera.position.x - 140) * room.scale.x;
@@ -315,6 +349,8 @@ THE SOFTWARE.
     shell.left.visible = dx >= 0;
     shell.right.visible = dx <= 0;
     shell.windows.visible = dz >= 0;
+    windowCorners[0].visible = shell.left.visible;
+    windowCorners[1].visible = shell.right.visible;
     shell.entry.visible = dz <= 0;
     shell.ceiling.visible = camera.position.y <= 219.2;
     // 샤워 중에는 벽이 숨겨져도 수전과 물줄기를 함께 보여 준다.
@@ -846,86 +882,178 @@ THE SOFTWARE.
     drain(room,showerWallX+24,708);
   }
 
-  const windowUnit = new THREE.Group();
-  const slidingSashes = new THREE.Group();
-  const windowOpen = { left: false, right: false };
-  let slideFrame;
-
-  function syncWindow(reset = false) {
-    cancelAnimationFrame(slideFrame);
-    if (reset) windowOpen[side] = false;
-    slidingSashes.position.x = windowOpen[side] ? 66 : 0;
-    get("window-slide").textContent = windowOpen[side] ? "창문 닫기" : "창문 열기";
+  const windowLayouts = [null, new THREE.Group(), new THREE.Group()];
+  const windowUnits = [];
+  let windowCount = 1;
+  function updateDaylight() {
+    let openness = 0;
+    for (const unit of windowUnits) {
+      unit.light.visible = unit.count === windowCount;
+      if (unit.light.visible) openness += unit.open;
+    }
+    sun.intensity = daylight * openness / windowCount;
   }
 
-  get("window-slide").onclick = () => {
-    const from = slidingSashes.position.x;
-    windowOpen[side] = !windowOpen[side];
-    syncWindow();
-    const to = slidingSashes.position.x;
-    const start = performance.now();
-    updateHint();
-    function slide(now) {
-      const t = Math.min(1, (now - start) / 450);
-      slidingSashes.position.x = from + (to - from) * t * t * (3 - 2 * t);
-      draw();
-      if (t < 1) slideFrame = requestAnimationFrame(slide);
+  function syncWindows(reset=false) {
+    for (const count of [1,2]) windowLayouts[count].visible = count === windowCount;
+    for (const unit of windowUnits) {
+      unit.syncWindow(reset && unit.count === windowCount);
+      unit.syncBlind(reset && unit.count === windowCount);
     }
-    slide(start);
-  };
-
-  const blind = new THREE.Group();
-  const windowFill = new THREE.SpotLight(0xe1efff,0,300,1.12,.8,2);
-  const lowered = { left: false, right: false };
-  const bands = [];
-  const blindBottom = 91.6, blindTop = 174;
-  let roller, blindFrame, blindBacking;
-
-  // 아래 봉과 함께 원단이 움직이고 상단에 감기는 부분만 숨긴다.
-  function positionBlind(y) {
-    roller.position.y = y;
-    // 창턱에 닿을 때까지 열린 높이에 비례해 직사광과 창가 확산광을 조절한다.
-    const open = THREE.MathUtils.clamp((y-blindBottom)/(blindTop-blindBottom),0,1);
-    sun.intensity = daylight * open;
-    windowFill.intensity = 9500 * open;
-    let bottom = y + 1;
-    // 원단 뒤의 불투명한 차광층이 내려오면서 망사 줄을 덮는다.
-    const cover = (211-bottom) * (1-open);
-    blindBacking.visible = cover > 0;
-    blindBacking.scale.y = cover;
-    blindBacking.position.y = 211-cover/2;
-    for (const band of bands) {
-      const height = band.geometry.parameters.height;
-      const shown = Math.max(0, Math.min(height, 211 - bottom));
-      band.visible = shown > 0;
-      band.scale.y = shown / height;
-      band.position.y = bottom + shown / 2;
-      bottom += height;
-    }
+    updateDaylight();
   }
 
-  function syncBlind(reset = false) {
-    cancelAnimationFrame(blindFrame);
-    if (reset) lowered[side] = false;
-    positionBlind(lowered[side] ? blindBottom : blindTop);
-    get("blind-toggle").textContent = lowered[side] ? "블라인드 올리기" : "블라인드 내리기";
+  function createWindow(count,center,span,rise) {
+    const wall = windowLayouts[count], sill = 104;
+    const unit = {count,open:1};
+    const windowUnit = new THREE.Group();
+    const slidingSashes = new THREE.Group();
+    const windowOpen = { left: false, right: false };
+    let slideFrame;
+
+    function syncWindow(reset = false) {
+      cancelAnimationFrame(slideFrame);
+      if (reset) windowOpen[side] = false;
+      slidingSashes.position.x = windowOpen[side] ? 66 : 0;
+      get("window-slide").textContent = windowOpen[side] ? "창문 닫기" : "창문 열기";
+    }
+
+    function slideWindow() {
+      const from = slidingSashes.position.x;
+      windowOpen[side] = !windowOpen[side];
+      syncWindow();
+      const to = slidingSashes.position.x;
+      const start = performance.now();
+      updateHint();
+      function slide(now) {
+        const t = Math.min(1, (now - start) / 450);
+        slidingSashes.position.x = from + (to - from) * t * t * (3 - 2 * t);
+        draw();
+        if (t < 1) slideFrame = requestAnimationFrame(slide);
+      }
+      slide(start);
+    }
+
+    const blind = new THREE.Group();
+    const windowFill = new THREE.SpotLight(0xe1efff,0,300,1.12,.8,2);
+    const lowered = { left: false, right: false };
+    const bands = [];
+    const blindBottom = 91.6, blindTop = count===2 ? 152 : 174;
+    let roller, blindFrame, blindBacking;
+
+    // 아래 봉과 함께 원단이 움직이고 상단에 감기는 부분만 숨긴다.
+    function positionBlind(y) {
+      roller.position.y = y;
+      // 창턱에 닿을 때까지 열린 높이에 비례해 직사광과 창가 확산광을 조절한다.
+      const open = THREE.MathUtils.clamp((y-blindBottom)/(blindTop-blindBottom),0,1);
+      unit.open = open;
+      updateDaylight();
+      windowFill.intensity = 9500 * open * span/106;
+      let bottom = y + 1;
+      // 원단 뒤의 불투명한 차광층이 내려오면서 망사 줄을 덮는다.
+      const cover = (211-bottom) * (1-open);
+      blindBacking.visible = cover > 0;
+      blindBacking.scale.y = cover;
+      blindBacking.position.y = 211-cover/2;
+      for (const band of bands) {
+        const height = band.geometry.parameters.height;
+        const shown = Math.max(0, Math.min(height, 211 - bottom));
+        band.visible = shown > 0;
+        band.scale.y = shown / height;
+        band.position.y = bottom + shown / 2;
+        bottom += height;
+      }
+    }
+
+    function syncBlind(reset = false) {
+      cancelAnimationFrame(blindFrame);
+      if (reset) lowered[side] = false;
+      positionBlind(lowered[side] ? blindBottom : blindTop);
+      get("blind-toggle").textContent = lowered[side] ? "블라인드 올리기" : "블라인드 내리기";
+    }
+
+    function rollBlind() {
+      const from = roller.position.y;
+      lowered[side] = !lowered[side];
+      syncBlind();
+      const to = roller.position.y;
+      const start = performance.now();
+      updateHint();
+      function roll(now) {
+        const t = Math.min(1, Math.max(0, now - start) / 850);
+        positionBlind(t === 1 ? to : from + (to - from) * t * t * (3 - 2 * t));
+        draw();
+        if (t < 1) blindFrame = requestAnimationFrame(roll);
+      }
+      roll(start);
+    }
+
+    // 시점에 따라 창 벽을 숨겨도 창에서 들어오는 빛은 유지한다.
+    windowFill.position.set(center,sill+rise*.65,-30);
+    windowFill.target.position.set(center,50,145);
+    room.add(windowFill,windowFill.target);
+    const scaleX=span/150;
+    for(const group of [windowUnit,blind]){
+      const scaleY=group===blind ? (217-sill)/127 : rise/100;
+      group.scale.set(scaleX,scaleY,1);
+      group.position.set(center-140*scaleX,sill-90*scaleY,0);
+    }
+    const frame = material(0xe9edf0, { roughness: .34 });
+    const track = material(0x89939d);
+    const pane = material(0x88bcd0, { transparent: true, opacity: .32, depthWrite: false, roughness: .12 });
+    wall.add(windowUnit);
+    windowUnit.add(slidingSashes);
+    for (const x of [67, 213]) box(windowUnit, frame, x, 140, -40, 4, 100, 20);
+    for (const y of [92, 188]) box(windowUnit, frame, 140, y, -40, 142, 4, 20);
+
+    // 안창과 바깥창 모두 왼쪽 창짝이 오른쪽 창짝 뒤로 들어간다.
+    for (const layer of [-48, -38]) {
+      for (const moving of [true, false]) {
+        const z = layer + (moving ? 0 : 5);
+        const x = moving ? 105 : 175;
+        for (const y of [94.25, 185.75]) box(windowUnit, track, 140, y, z, 142, .5, 1);
+        const sash = new THREE.Group();
+        (moving ? slidingSashes : windowUnit).add(sash);
+        sash.position.set(x, 140, z);
+        box(sash, pane, 0, 0, 0, 64, 83, .5).castShadow = false;
+        for (const sign of [-1, 1]) {
+          box(sash, frame, sign * 34, 0, 0, 4, 91, 3.2);
+          box(sash, frame, 0, sign * 43.5, 0, 64, 4, 3.2);
+          box(sash, track, sign * 31.8, 0, .5, .4, 83, .6);
+          box(sash, track, 0, sign * 41.3, .5, 64, .4, .6);
+        }
+        if (moving) {
+          box(sash, track, -34, 0, 1.8, 3, 15, .4);
+          box(sash, frame, -34, 0, 2.5, 1.5, 12, 1);
+        }
+      }
+    }
+
+    // 두 창형은 고정봉보다 실내 쪽에 원단과 하단 롤러의 이동 공간을 둔다.
+    const bracketDepth = count===2 ? 9.5 : 6;
+    const blindZ = -26 + bracketDepth;
+    const cloth = material(0xf8f4e6, linen);
+    const mesh = material(0xe8e1cd, { ...linen, transparent: true, opacity: .45 });
+    for (const x of [60, 220]) box(blind, frame, x, 214, blindZ - bracketDepth/2, 3, 5, bracketDepth);
+    wall.add(blind);
+    blindBacking = box(blind,cloth,140,211,blindZ-.15,174,1,.2);
+    box(blind, cap, 140, 214, blindZ + 3, 181, 6, 6);
+    for (let n = 0; n < 10; n++) {
+      bands.push(box(blind, mesh, 140, 0, blindZ + .15, 174, 4, .3));
+      bands.push(box(blind, cloth, 140, 0, blindZ + .15, 174, 8, .3));
+    }
+    roller = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 175, 24), cap);
+    roller.rotation.z = Math.PI / 2;
+    roller.position.set(140, 174, blindZ + 1);
+    blind.add(roller);
+    for (const x of [228, 229]) box(blind, cap, x, 163, blindZ + 3, .24, 98, .24);
+    box(blind, pane, 228.5, 111, blindZ + 3, 3, 7, 1.5);
+
+    Object.assign(unit,{windowUnit, blind, light:windowFill, syncWindow, syncBlind, slideWindow, rollBlind});
+    windowUnits.push(unit);
   }
 
-  get("blind-toggle").onclick = () => {
-    const from = roller.position.y;
-    lowered[side] = !lowered[side];
-    syncBlind();
-    const to = roller.position.y;
-    const start = performance.now();
-    updateHint();
-    function roll(now) {
-      const t = Math.min(1, Math.max(0, now - start) / 850);
-      positionBlind(t === 1 ? to : from + (to - from) * t * t * (3 - 2 * t));
-      draw();
-      if (t < 1) blindFrame = requestAnimationFrame(roll);
-    }
-    roll(start);
-  };
+
 
   function buildBedroomOutlets() {
     const white=material(0xfaf9f5,{roughness:.38});
@@ -971,88 +1099,57 @@ THE SOFTWARE.
     pair(shell.windows,156,0,0,1);
   }
 
-  function buildWindow() {
-    const wall = shell.windows;
-    // 창과 블라인드의 기존 로컬 좌표를 같은 창턱과 중심선에 맞춘다.
-    const center=166, sill=104, span=106, rise=89;
-    const headerHeight=218-sill-rise;
-    // 시점에 따라 창 벽을 숨겨도 창에서 들어오는 빛은 유지한다.
-    windowFill.position.set(center,sill+rise*.65,-30);
-    windowFill.target.position.set(center,50,145);
-    room.add(windowFill,windowFill.target);
-    const scaleX=span/150;
-    for(const group of [windowUnit,blind]){
-      const scaleY=group===blind ? (217-sill)/127 : rise/100;
-      group.scale.set(scaleX,scaleY,1);
-      group.position.set(center-140*scaleX,sill-90*scaleY,0);
-    }
-    const frame = material(0xe9edf0, { roughness: .34 });
-    const track = material(0x89939d);
-    const pane = material(0x88bcd0, { transparent: true, opacity: .32, depthWrite: false, roughness: .12 });
-    // 창턱 아래 벽과 양쪽 모서리 단차는 실내 경계 뒤에 둔다.
-    box(wall,paint,140,(sill-4)/2,-25,310,sill-4,50);
+  function buildWindow(base) {
+    const wall = shell.windows, sill = 104;
+    // 창가의 바닥 받침과 벽 본체는 실내 폭에 맞추고 양 끝은 옆벽과 함께 숨긴다.
+    box(wall,trim,140,base/2,-25,280,-base,50);
+    box(wall,paint,140,(sill-4)/2,-25,280,sill-4,50);
     box(wall,material(0xd5ae80,oak),140,sill-2,-15,280,4,30);
-    box(wall,paint,140,sill-2,-40,310,4,20);
+    box(wall,paint,140,sill-2,-40,280,4,20);
     const height=218-sill, mid=sill+height/2;
-    for(const sign of [-1,1]){
-      const edge=center+sign*span/2;
-      const sideSpan=Math.abs(140+sign*155-edge);
-      box(wall,paint,edge+sign*sideSpan/2,mid,-38,sideSpan,height,24);
-      box(wall,paint,140+sign*147.5,sill-2,-15,15,4,30);
-      box(wall,paint,140+sign*147.5,mid,-13,15,height,26);
-      box(wall,paint,140+sign*132,mid,-17,16,height,18);
-      box(wall,paint,edge+sign*3,sill+rise/2,-26,6,rise,6);
+    for (const sign of [-1,1]) {
+      const corner=windowCorners[sign<0 ? 0 : 1];
+      box(corner,paint,140+sign*147.5,109,-25,15,218,50);
+      box(corner,paint,140+sign*132,mid,-17,16,height,18);
     }
-    box(wall,paint,center,218-headerHeight/2,-38,span,headerHeight,24);
-    box(wall, cap, 140, 218.6, -25, 310, 1.2, 50);
-    wall.add(windowUnit);
-    windowUnit.add(slidingSashes);
-    for (const x of [67, 213]) box(windowUnit, frame, x, 140, -40, 4, 100, 20);
-    for (const y of [92, 188]) box(windowUnit, frame, 140, y, -40, 142, 4, 20);
-
-    // 안창과 바깥창 모두 왼쪽 창짝이 오른쪽 창짝 뒤로 들어간다.
-    for (const layer of [-48, -38]) {
-      for (const moving of [true, false]) {
-        const z = layer + (moving ? 0 : 5);
-        const x = moving ? 105 : 175;
-        for (const y of [94.25, 185.75]) box(windowUnit, track, 140, y, z, 142, .5, 1);
-        const sash = new THREE.Group();
-        (moving ? slidingSashes : windowUnit).add(sash);
-        sash.position.set(x, 140, z);
-        box(sash, pane, 0, 0, 0, 64, 83, .5).castShadow = false;
-        for (const sign of [-1, 1]) {
-          box(sash, frame, sign * 34, 0, 0, 4, 91, 3.2);
-          box(sash, frame, 0, sign * 43.5, 0, 64, 4, 3.2);
-          box(sash, track, sign * 31.8, 0, .5, .4, 83, .6);
-          box(sash, track, 0, sign * 41.3, .5, 64, .4, .6);
+    // 한 개형의 기존 창 위치를 유지하고 두 개형은 침대 위에 대칭으로 배치한다.
+    for (const count of [1,2]) {
+      const face = windowLayouts[count];
+      wall.add(face);
+      const centers = count===1 ? [166] : [68,212];
+      const span = count===1 ? 106 : 86;
+      const rise = count===1 ? 89 : 108;
+      let start = 0;
+      for (const center of centers) {
+        const left = center-span/2;
+        box(face,paint,(start+left)/2,mid,-38,left-start,height,24);
+        start = center+span/2;
+        for (const sign of [-1,1]) {
+          box(face,paint,center+sign*(span/2+3),sill+rise/2,-26,6,rise,6);
         }
-        if (moving) {
-          box(sash, track, -34, 0, 1.8, 3, 15, .4);
-          box(sash, frame, -34, 0, 2.5, 1.5, 12, 1);
+        const header = height-rise;
+        box(face,paint,center,218-header/2,-38,span,header,24);
+        createWindow(count,center,span,rise);
+        if (count===2) {
+          const rail = new THREE.Group();
+          rail.name = "창틀 안전봉";
+          rail.position.set(center,sill+rise*.46,-20.6);
+          face.add(rail);
+          const half = span/2+3;
+          fitting(rail,new THREE.CylinderGeometry(1.55,1.55,2*half,40),nickel,0,0,0).rotation.z=Math.PI/2;
+          for (const sign of [-1,1]) {
+            const x = sign*half;
+            // 창틀 면에 맞닿는 원형 받침과 둥근 연결 캡
+            fitting(rail,new THREE.CylinderGeometry(2.7,2.85,.7,40),nickel,x,0,-2.1).rotation.x=Math.PI/2;
+            oval(rail,nickel,x,0,-.45,4.6,4.6,4.8);
+            fitting(rail,new THREE.CylinderGeometry(1.75,1.75,.7,40),nickel,x-sign*1.9,0,0).rotation.z=Math.PI/2;
+          }
         }
       }
+      box(face,paint,(start+280)/2,mid,-38,280-start,height,24);
     }
-
-    // 원단 뒤쪽과 벽면 사이 6cm. 상단 브래킷과 당김줄
-    const blindZ = -26 + 6;
-    const cloth = material(0xf8f4e6, linen);
-    const mesh = material(0xe8e1cd, { ...linen, transparent: true, opacity: .45 });
-    for (const x of [60, 220]) box(blind, frame, x, 214, blindZ - 3, 3, 5, 6);
-    wall.add(blind);
-    blindBacking = box(blind,cloth,140,211,blindZ-.15,174,1,.2);
-    box(blind, cap, 140, 214, blindZ + 3, 181, 6, 6);
-    for (let n = 0; n < 10; n++) {
-      bands.push(box(blind, mesh, 140, 0, blindZ + .15, 174, 4, .3));
-      bands.push(box(blind, cloth, 140, 0, blindZ + .15, 174, 8, .3));
-    }
-    roller = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 175, 24), cap);
-    roller.rotation.z = Math.PI / 2;
-    roller.position.set(140, 174, blindZ + 1);
-    blind.add(roller);
-    for (const x of [228, 229]) box(blind, cap, x, 163, blindZ + 3, .24, 98, .24);
-    box(blind, pane, 228.5, 111, blindZ + 3, 3, 7, 1.5);
-    syncWindow();
-    syncBlind();
+    box(windowLayouts[2],paint,140,mid,-13,27,height,26);
+    syncWindows();
   }
 
   const nickel = material(0xc3c4c3, { metalness: .42, roughness: .34 });
@@ -1292,7 +1389,7 @@ THE SOFTWARE.
     for(let i=0;i<4;i++) disc(151+i*2,318,2.6,.5,.2,i?seam:material(0x509780));
     roof.traverse(obj=>obj.layers.enable(1));
     scene.traverse(obj=>{if(obj.isLight)obj.layers.enable(1)});
-    windowFill.layers.set(0);
+
     const fill=new THREE.DirectionalLight(0xffffff,1.6);
     fill.position.set(2,-5,1);
     fill.layers.set(1);
@@ -1542,7 +1639,7 @@ THE SOFTWARE.
     box(entry, trim, (entryLeft + doorLeft) / 2, -stepHeight / 2, wallZ, doorLeft - entryLeft, stepHeight, thickness);
     box(entry, trim, 285, -stepHeight / 2, wallZ, 20, stepHeight, thickness);
     box(room, trim, doorMid, -stepHeight + 1, 738, doorSpan, 2, 9);
-    buildWindow();
+    buildWindow(base);
     box(shell.windows, trim, 140, 4, .45, 280, 8, .9);
     buildBedroomOutlets();
 
@@ -2085,7 +2182,7 @@ THE SOFTWARE.
     } else if (item.type === "bin") {
       buildBin(group);
     } else if (item.type === "bed") {
-      buildBed(group,index);
+      buildBed(group,item.bedLabel ?? index);
     } else {
       const tall = item.type === "wardrobe";
       const height = tall ? wardrobeHeight : 72;
@@ -2264,6 +2361,7 @@ THE SOFTWARE.
     updateWalls();
     updatePartitions();
     renderer.render(scene, camera);
+    if (guide.open && steps[step]?.[0]==="viewport") positionGuide();
   }
 
   function updateScene() {
@@ -2321,6 +2419,7 @@ THE SOFTWARE.
     requestAnimationFrame(() => {
       motionPending = false;
       renderer.render(scene, camera);
+      if (guide.open && steps[step]?.[0]==="viewport") positionGuide();
     });
   }
 
@@ -2439,8 +2538,10 @@ THE SOFTWARE.
     model, index, name: defaults[index].name
   }));
   targets.push(
-    { model: blind, name: "블라인드", action: "blind-toggle" },
-    { model: windowUnit, name: "이중창", action: "window-slide" },
+    ...windowUnits.flatMap(unit=>[
+      {model:unit.blind, name:"블라인드", action:"blind-toggle", operate:unit.rollBlind},
+      {model:unit.windowUnit, name:"이중창", action:"window-slide", operate:unit.slideWindow}
+    ]),
     { model: fixtures[0].group, name: "변기", action: "lid" },
     { model: fixtures[1].group, name: "세면대", action: "tap" },
     { model: showerFlow.parent, name: "샤워기", action: "spray" },
@@ -2506,6 +2607,7 @@ THE SOFTWARE.
   function toggleLid(index) {
     const item = layouts[side][index];
     item.lidOff = !item.lidOff;
+    recordLayout();
     updateScene();
     updateHint();
   }
@@ -2518,6 +2620,7 @@ THE SOFTWARE.
       return;
     }
     item.open = (item.open || 0) ^ bit;
+    recordLayout();
     cancelAnimationFrame(hinge.userData.frame);
     const start = performance.now();
     const from = hinge.rotation.y;
@@ -2539,6 +2642,7 @@ THE SOFTWARE.
     if (!original || item.type!=="bed") return;
     item.style=stylePicker.value;
     item.duvet=duvetPicker.value;
+    recordLayout();
     dressBed(models[selected],item);
     refreshInventory();
     draw();
@@ -2552,6 +2656,7 @@ THE SOFTWARE.
     hovered = null;
     if (transfer) endTransfer(false);
     if (drag) {
+      if (drag.changed) recordLayout();
       drag=null;
       inventory.classList.toggle("drop",false);
     }
@@ -2587,22 +2692,93 @@ THE SOFTWARE.
   }
 
   function finishSelection(cancel) {
-    if (cancel && original) layouts[side][selected] = original;
+    if (cancel && original) {
+      layouts[side][selected] = original;
+      recordLayout();
+    }
     drag = null;
     select(null);
     canvas.focus({ preventScroll: true });
   }
 
+  const deleteDialog = get("delete-dialog");
+  get("delete-cancel").onclick = () => deleteDialog.close();
+  deleteDialog.onclick = event => {
+    if (event.target === deleteDialog) deleteDialog.close();
+  };
+
+  function deleteFurniture(index) {
+    const item = layouts[side][index];
+    if (!item || item.unused || drag || transfer) return;
+    if (deleteDialog.open) return;
+    renderPiece(index,item);
+    const ctx = get("delete-icon").getContext("2d");
+    ctx.clearRect(0,0,192,192);
+    ctx.drawImage(get("icon-"+index),0,0);
+    get("delete-name").textContent = item.name;
+    get("delete-size").textContent = item.width+" × "+item.depth+" cm · "+(item.stored ? "보관함" : "방 안");
+    get("delete-accept").onclick = () => {
+      if (!deleteDialog.open) return;
+      deleteDialog.close();
+      if (layouts[side][index] === item) removeFurniture(index,item);
+    };
+    deleteDialog.showModal();
+  }
+
+  function removeFurniture(index,item) {
+    // 모델 인덱스는 유지하고 현재 구조의 배치와 보관함에서만 제외한다.
+    layouts[side][index] = {...item, stored:true, unused:true, lidOff:false, open:0};
+    recordLayout();
+    if (original && selected === index) finishSelection(false);
+    else updateScene();
+    say(item.name + " 삭제 완료");
+  }
+
+  get("delete-selected").onclick = () => {
+    if (original) deleteFurniture(selected);
+  };
   get("confirm").onclick = () => finishSelection(false);
   get("cancel").onclick = () => finishSelection(true);
 
   // 물건을 클릭한 뒤에만 단축키를 처리한다. 한글 입력 중에도 키 위치는 같다.
   document.addEventListener("keydown", event => {
+    if (deleteDialog.open) return;
+    if (guide.open && !transfer && !drag) {
+      if (event.code==="Escape") {
+        event.preventDefault();
+        endGuide();
+        return;
+      }
+      if (guide.contains(event.target) && ["ArrowRight","ArrowLeft","Enter","Space"].includes(event.code)) {
+        if (event.code==="ArrowRight") advanceGuide(1);
+        if (event.code==="ArrowLeft") advanceGuide(-1);
+        return;
+      }
+    }
     if (transfer) {
       if (event.code==="Escape") endTransfer(false);
       return;
     }
-    if (!editing || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+    if (!editing || event.altKey || event.isComposing) return;
+    if (event.ctrlKey || event.metaKey) {
+      if (event.target.closest?.("input, textarea, [contenteditable=true]")) return;
+      const code = event.code;
+      if (!["KeyZ","KeyC","KeyV"].includes(code) || (event.shiftKey && code!=="KeyZ")) return;
+      if (drag || fixturePress || panStart || orbitStart) return;
+      if (code==="KeyC") {
+        const card = event.target.closest?.(".stock > div");
+        const index = card ? Number(card.id.slice(6)) : original ? selected : -1;
+        const item = layouts[side][index];
+        if (!item || item.unused) return;
+        copiedFurniture = {...item, bedLabel:item.bedLabel ?? (index===0 ? 0 : 1)};
+        say(item.name+" 복사 완료 · Ctrl+V로 옆에 붙여넣기");
+      } else if (code==="KeyV") {
+        if (!copiedFurniture) return;
+        if (!event.repeat) pasteBeside(copiedFurniture);
+      } else restoreHistory(event.shiftKey);
+      event.preventDefault();
+      return;
+    }
     if (event.target.closest?.("select, input, textarea, [contenteditable=true]")) return;
     const key = event.code;
     if (key === "KeyE") {
@@ -2631,7 +2807,8 @@ THE SOFTWARE.
       return;
     }
     if (event.repeat) return;
-    if (key === "Escape") finishSelection(true);
+    if (original && key === "Delete") deleteFurniture(selected);
+    else if (key === "Escape") finishSelection(true);
     else if (original && key === "Enter") finishSelection(false);
     else if (original && !drag && (key === "KeyQ" || key === "KeyR")) rotate(key === "KeyQ" ? -1 : 1);
     else return;
@@ -2639,7 +2816,7 @@ THE SOFTWARE.
   });
 
   get("actions").addEventListener("click", event => {
-    if (!event.target.closest("label, select, option")) canvas.focus({ preventScroll: true });
+    if (!deleteDialog.open && !event.target.closest("label, select, option")) canvas.focus({ preventScroll: true });
   });
 
   function fits(item,index=selected) {
@@ -2682,6 +2859,8 @@ THE SOFTWARE.
       }
     }
     layouts[side][selected] = item;
+    if (drag) drag.changed = true;
+    else recordLayout();
     say(message);
     const model = models[selected];
     model.position.set(item.x, item.type === "shoe" && item.z > entryStart ? -stepHeight : 0, item.z);
@@ -2736,6 +2915,7 @@ THE SOFTWARE.
     const count=items.filter(item=>!item.stored).length;
     if (!count) return;
     layouts[side]=items.map(item=>({...item,stored:true}));
+    recordLayout();
     finishSelection(false);
     revealStored();
     say("가구 "+count+"개를 보관했어요. 아이콘을 방으로 끌어 놓으세요.");
@@ -2818,6 +2998,7 @@ THE SOFTWARE.
 
   function storePiece(i, item = layouts[side][i]) {
     layouts[side][i] = {...item,stored:true};
+    recordLayout();
     finishSelection(false);
     revealStored();
     say(item.name+" 보관 완료 · 방으로 끌어 다시 놓으세요.");
@@ -2827,6 +3008,7 @@ THE SOFTWARE.
     if (ceilingView) showView(true);
     const before = layouts[side][i];
     layouts[side][i] = {...item,stored:false};
+    recordLayout();
     select(targets[i]);
     original = before;
     canvas.focus({preventScroll:true});
@@ -2884,6 +3066,9 @@ THE SOFTWARE.
   }
 
   function bindStock(i) {
+    const remove = get("delete-"+i);
+    remove.setAttribute("aria-label",layouts[side][i].name+" 삭제");
+    remove.onclick = () => deleteFurniture(i);
     const piece = get("piece-"+i);
     get("store-"+i).onclick = ()=>{
       if (transfer || drag) return;
@@ -2926,17 +3111,35 @@ THE SOFTWARE.
   }
   defaults.forEach((_,i)=>bindStock(i));
 
+  function pasteBeside(source) {
+    // 회전한 가구의 폭 방향부터 확인한다. 원본도 충돌 검사에 포함한다.
+    for (const axis of axes(source)) {
+      const distance = 2 * radius(source,axis);
+      for (const sign of [1,-1]) {
+        const copy = {...source, stored:false,
+          x:source.x + sign * distance * axis[0],
+          z:source.z + sign * distance * axis[1]};
+        if (!fits(copy,-1)) continue;
+        if (ceilingView) showView(true);
+        return addItem(copy.type,copy);
+      }
+    }
+    say("옆에 빈자리가 없어 붙여넣을 수 없어요.",true);
+  }
+
   // 두 구조에서 추가 모델을 공유하고 배치 상태는 따로 관리한다.
-  function addItem(type) {
+  function addItem(type,copy=null) {
     if (drag || transfer) return;
-    select(null);
     const items = layouts[side];
     const base = defaults.find(item=>item.type===type);
-    let i = items.findIndex(item=>item.unused && item.type===type);
+    const template = copy || (side==="left" ? base : mirror(base));
+    let i = items.findIndex((item,index)=>item.unused && item.type===type &&
+      (type!=="bed" || (item.bedLabel ?? index)===template.bedLabel));
     if (i < 0) {
       i = models.length;
       const number = items.filter(item=>item.type===type).length + 1;
-      const item = {...base, name:base.name+" "+number, stored:true, unused:true};
+      const name = base.name.replace(/ +\d+$/,"")+" "+number;
+      const item = {...template, name, stored:true, unused:true};
       layouts.left.push(item);
       layouts.right.push(mirror(item));
       const model = buildFurniture(item,i);
@@ -2949,9 +3152,18 @@ THE SOFTWARE.
       get("stock-0").parentElement.append(card);
       bindStock(i);
     }
-    items[i].unused=false;
+    items[i] = {...template, name:items[i].name, unused:false, stored:!copy};
+    recordLayout();
+    if (copy) {
+      select(targets[i]);
+      canvas.focus({preventScroll:true});
+      say(items[i].name+" 옆자리에 배치 완료 · Ctrl+Z 실행 취소");
+      return;
+    }
     updateScene();
-    restorePiece(i);
+    revealStored();
+    get("stock-"+i).scrollIntoView({block:"nearest",inline:"nearest"});
+    say(items[i].name+" 보관함에 추가했어요. 방으로 끌어 놓으세요.");
   }
   for (const type of ["bin","basket"]) get("add-"+type).onclick=()=>addItem(type);
 
@@ -2995,6 +3207,7 @@ THE SOFTWARE.
 
   function interactFixture(hit) {
     if (hit.light) return toggleLight(hit.light);
+    if (hit.operate) return hit.operate();
     get(hit.action).click();
     if (hit.action==="lid" || hit.action==="flush")
       say("변기 본체 · 뚜껑 열고 닫기 / 물탱크 · 물 내리기");
@@ -3107,8 +3320,9 @@ THE SOFTWARE.
     }
     if (drag && drag.id===event.pointerId && inside(inventory,event))
       storePiece(selected,drag.item);
+    else if (drag?.changed && drag.id===event.pointerId) recordLayout();
   });
-  canvas.addEventListener("lostpointercapture", () => { fixturePress=null; inventory.classList.toggle("drop",false); drag = null; panStart = null; orbitStart = null; });
+  canvas.addEventListener("lostpointercapture", () => { if (drag?.changed) recordLayout(); fixturePress=null; inventory.classList.toggle("drop",false); drag = null; panStart = null; orbitStart = null; });
 
   document.querySelectorAll("[data-move]").forEach((button) => {
     button.addEventListener("click", () => move(...button.dataset.move.split(",").map(Number)));
@@ -3136,47 +3350,196 @@ THE SOFTWARE.
   get("view-3d").addEventListener("click", () => showView(false));
   get("view-ceiling").addEventListener("click", () => showView(false,true));
   get("view-top").addEventListener("click", () => showView(true));
+  get("window-count").addEventListener("change",event=>{
+    windowCount = Number(event.target.value);
+    syncRoomOptions();
+    syncWindows();
+    hovered = null;
+    draw();
+    canvas.focus({preventScroll:true});
+  });
   get("layout").addEventListener("change", (event) => {
     changeZoom(1);
     resetWater();
     side = event.target.value;
-    syncWindow();
-    syncBlind();
+    angle = defaultAngle();
+    tilt = defaultTilt;
+    fitCamera();
+    syncRoomOptions();
+    syncWindows();
     syncBathroomDoors();
     select(null);
   });
   get("reset").addEventListener("click", () => {
     resetWater();
-    syncWindow(true);
-    syncBlind(true);
+    syncWindows(true);
     syncBathroomDoors(true);
     const extras = layouts[side].slice(defaults.length).map(item=>({...item,stored:true,unused:true,lidOff:false}));
     layouts[side] = defaults.map(side === "left" ? (item) => ({ ...item }) : mirror).concat(extras);
+    recordLayout();
     select(null);
     say("기본 배치로 되돌렸어요.");
   });
 
+  function syncRoomOptions() {
+    get("layout").value = side;
+    get("window-count").value = String(windowCount);
+    get("intro-"+side).checked = true;
+    get("intro-"+windowCount).checked = true;
+    const summary = (side==="left" ? "왼쪽" : "오른쪽")+" 욕실형 · 창문 "+windowCount+"개";
+    get("room-summary").textContent = summary;
+
+  }
+
+  for (const value of ["left","right","1","2"]) {
+    get("intro-"+value).addEventListener("change",()=>{
+      if (value==="left" || value==="right") {
+        side=value;
+        angle = defaultAngle();
+        fitCamera();
+      }
+      else windowCount=Number(value);
+      syncRoomOptions();
+      syncWindows();
+      syncBathroomDoors();
+      updateScene();
+    });
+  }
+
+  const guide = get("guide"), ring = get("guide-ring");
+  const lightsPanel = get("tour-lights");
+  const steps = [
+    ["tour-view-tools","방을 여러 각도에서 보세요","‘위에서’를 눌러 전체 배치를 확인해 보세요. 3D에서 빈 곳을 끌면 시점이 돌아가고, ‘천장’으로 조명 위치도 볼 수 있어요."],
+    ["tour-zoom-tools","가까이 들여다보세요","＋ 버튼이나 마우스 휠로 확대해 보세요. 가운데 숫자를 누르면 방 전체가 다시 보여요."],
+    ["viewport","가구를 직접 옮겨 보세요","밝게 표시된 가구를 빈 곳으로 끌어 보세요. 벽이나 다른 가구와 겹치는 곳에는 놓을 수 없어요."],
+    ["tour-controls","방향과 위치를 맞춰 보세요","가구를 선택하고 방향키로 이동하거나 Q와 R로 돌려 보세요. Enter로 배치하고, 침대를 선택하면 침구도 바꿀 수 있어요."],
+    ["tour-lights","조명을 켜고 꺼 보세요","‘거실’을 눌러 밝기를 비교해 보세요. 방 안의 손잡이나 블라인드는 클릭하거나 마우스를 올리고 E를 눌러 조작해요."],
+    ["inventory","보관함에 넣고 꺼내 보세요","가구를 여기로 끌어 보관하고 다시 방으로 꺼낼 수 있어요. ＋ 버튼으로 쓰레기통이나 빨래통을 추가해 보세요."],
+    ["tour-controls","복사하거나 되돌려 보세요","선택한 가구를 Ctrl+C, Ctrl+V로 옆에 복사하고 Delete로 삭제해요. Ctrl+Z로 취소하고 Ctrl+Shift+Z로 다시 실행할 수 있어요."],
+    ["tour-room-options","방 구조는 언제든 바꿀 수 있어요","창문 수와 욕실 위치를 여기서 바꿔요. 처음 배치로 돌아가려면 ‘기본 배치 복원’을 누르세요. ‘사용법’에서 다시 볼 수 있어요."]
+  ];
+  let guideShown = false, step = 0, restorePanel = null;
+  const guideObserver = new ResizeObserver(positionGuide);
+
+  function positionGuide() {
+    if (!guide.open) return;
+    const id = steps[step][0];
+    let {left,top,width,height} = get(id).getBoundingClientRect();
+    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    const w = guide.offsetWidth, h = guide.offsetHeight;
+    const clamp = THREE.MathUtils.clamp;
+    if (id==="viewport") {
+      const items = layouts[side];
+      const item = original ? items[selected] : items.find(o=>!o.stored);
+      if (item && !ceilingView) {
+        const y = {bed:53,wardrobe:90,drawer:40,shoe:70,bin:20,basket:10}[item.type];
+        const p = new THREE.Vector3(item.x,y,item.z).project(camera);
+        const size = Math.min(width*.55,height*.44,165);
+        left += clamp(width*(1+p.x)/2-size/2,0,width-size);
+        top += clamp(height*(1-p.y)/2-size/2,0,height-size);
+        width = height = size;
+      }
+    }
+    Object.assign(ring.style,{left:left-4+"px",top:top-4+"px",width:width+8+"px",height:height+8+"px"});
+    const x = left+(width-w)/2, y = top+(height-h)/2;
+    const choices = [[x,top+height+16],[x,top-h-16],[left-w-16,y],[left+width+16,y]];
+    let best, score = Infinity;
+    for (const [cx,cy] of choices) {
+      const px = clamp(cx,12,vw-w-12), py = clamp(cy,12,vh-h-12);
+      const overlap = Math.max(0,Math.min(px+w,left+width+8)-Math.max(px,left-8)) *
+        Math.max(0,Math.min(py+h,top+height+8)-Math.max(py,top-8));
+      const cost = overlap*100+Math.abs(px-cx)+Math.abs(py-cy);
+      if (cost<score) { score=cost; best={left:px+"px",top:py+"px"}; }
+    }
+    Object.assign(guide.style,best);
+  }
+
+  function clearGuideStep() {
+    guideObserver.disconnect();
+    if (restorePanel) restorePanel();
+    restorePanel = null;
+  }
+
+  function advanceGuide(delta) {
+    clearGuideStep();
+    step = Math.max(0,step+delta);
+    if (step>=steps.length) return endGuide();
+    const [id,title,body] = steps[step];
+    if (id==="tour-lights") {
+      const wasOpen = lightsPanel.open;
+      lightsPanel.open = true;
+      restorePanel = ()=>{lightsPanel.open=wasOpen;};
+    } else if (id==="inventory") {
+      const wasOpen = inventory.dataset.open==="true";
+      expandInventory(true);
+      restorePanel = ()=>expandInventory(wasOpen);
+    } else if (id==="tour-controls" && !original && !ceilingView) {
+      const i = layouts[side].findIndex(item=>!item.stored);
+      if (i>=0) {
+        select(targets[i]);
+        const example = original;
+        const snapshot = JSON.stringify(example);
+        restorePanel = ()=>{
+          if (original===example && !drag && JSON.stringify(layouts[side][i])===snapshot) select(null);
+        };
+      }
+    } else if (id==="viewport") {
+      if (ceilingView) showView(false);
+      if (zoom>1) changeZoom(1);
+    }
+    get("guide-progress").textContent = "사용법  "+(step+1)+" / "+steps.length;
+    get("guide-title").textContent = title;
+    get("guide-body").textContent = id==="viewport" && layouts[side].every(item=>item.stored)
+      ? "보관함에서 가구를 꺼내 빈 곳에 놓아 보세요." : body;
+    get("guide-prev").disabled = step===0;
+    get("guide-next").textContent = step===steps.length-1 ? "완료" : "다음 →";
+    ring.hidden = false;
+    guideObserver.observe(get(id));
+    guideObserver.observe(get("viewport"));
+    guideObserver.observe(guide);
+    positionGuide();
+    get("guide-next").focus({preventScroll:true});
+  }
+
+  function endGuide() {
+    clearGuideStep();
+    ring.hidden = true;
+    guide.close();
+    canvas.focus({preventScroll:true});
+  }
+
+  function openGuide() {
+    guideShown = true;
+    if (!guide.open) guide.show();
+    step = 0;
+    advanceGuide(0);
+  }
+  get("guide-open").onclick = openGuide;
+  get("guide-close").onclick = endGuide;
+  get("guide-prev").onclick = ()=>advanceGuide(-1);
+  get("guide-next").onclick = ()=>advanceGuide(1);
+  window.addEventListener("resize",positionGuide);
+
   function showEditor(open) {
+    if (!open && guide.open) endGuide();
     changeZoom(1);
     if (!open) resetWater();
     editing = open;
     if (!open) {
-      angle = defaultAngle;
+      angle = defaultAngle();
       tilt = defaultTilt;
+      showView(false);
     }
     get("landing").hidden = open;
     get("editor").hidden = !open;
     get(open ? "viewport" : "preview").prepend(canvas);
-    if (!open) {
-      side = "left";
-      get("layout").value = side;
-    }
-    syncWindow();
-    syncBlind();
+    syncRoomOptions();
+    syncWindows();
     syncBathroomDoors();
     fitCamera();
     select(null);
     get(open ? "editor-title" : "start").focus();
+    if (open && !guideShown) openGuide();
   }
 
   get("start").addEventListener("click", () => showEditor(true));
@@ -3187,5 +3550,6 @@ THE SOFTWARE.
   observer.observe(get("viewport"));
   fitCamera();
   updateScene();
+  syncRoomOptions();
   get("start").disabled = false;
 })();

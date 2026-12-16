@@ -319,3 +319,111 @@ svg { width:18px; height:18px; vertical-align:middle; flex:none; }
 .add-items button { flex:1; font-size:13px; white-space:nowrap; padding:8px; }
 
 #interaction-key { color:var(--accent); font-size:13px; padding:0 6px; }
+
+button.delete-item, .stock button.delete-item { color:#ffaaa4; background:transparent; border-color:#ffaaa440; }
+button.delete-item:hover, .stock button.delete-item:hover { background:#ffaaa41a; }
+
+#delete-dialog {
+  width:min(368px,calc(100vw - 32px));
+  padding:0;
+  color:var(--ink);
+  background:#1b1f26;
+  border:1px solid var(--line);
+  border-radius:20px;
+  box-shadow:0 22px 80px #0008;
+}
+#delete-dialog::backdrop { background:#080a0f99; backdrop-filter:blur(5px); }
+.delete-content { padding:clamp(16px,5vw,24px); }
+#delete-title { font-size:20px; letter-spacing:-.04em; margin:0 0 18px; }
+.delete-preview {
+  display:flex; align-items:center; gap:16px;
+  background:#12151a; border:1px solid var(--line); border-radius:12px;
+  padding:10px 14px;
+}
+#delete-icon { position:static; z-index:auto; width:76px; height:76px; filter:drop-shadow(0 5px 5px #0006); }
+#delete-size { display:block; margin-top:5px; color:var(--muted); }
+#delete-description { color:var(--muted); font-size:13px; line-height:1.8; margin:14px 0 22px; }
+#delete-description kbd { font:inherit; font-size:12px; color:var(--ink); background:#282d36; border:1px solid var(--line); padding:1px 5px; border-radius:5px; }
+.delete-buttons { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.delete-buttons button { display:flex; align-items:center; justify-content:center; gap:6px; min-height:44px; padding:8px; font-size:14px; font-weight:700; border-radius:10px; }
+#delete-cancel { background:#292e37; border:1px solid var(--line); }
+#delete-cancel:hover { background:#353c47; }
+#delete-accept { background:var(--accent); color:#241d17; }
+#delete-accept:hover { background:#ffc794; }
+
+@media (max-width: 460px) {
+  .editor-heading { flex-wrap:wrap; gap:4px; }
+  .editor-heading .room-options { flex-wrap:wrap; margin-left:auto; }
+}
+
+/* 첫 화면의 방 선택과 편집기 사용법 */
+.landing { overflow:auto; }
+.hero-copy { width:min(100%,440px); padding:12px 0; }
+.hero-copy h1 { font-size:min(5vw,8vh,78px); }
+.hero-copy .lede { margin:1.6vh 0 2.5vh; font-size:clamp(16px,1.25vw,20px); color:#e0e3e9; line-height:1.55; }
+.room-picker { width:min(100%,264px); }
+.room-picker { display:grid; gap:16px; margin-bottom:22px; text-align:left; }
+.room-picker fieldset { border:0; padding:0; margin:0; min-width:0; display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.room-picker legend { font-size:14px; font-weight:650; padding:0 0 8px; }
+.room-picker small { margin-left:6px; color:#c5cbd4; font-size:13px; font-weight:400; }
+.room-picker label { position:relative; cursor:pointer; }
+.room-picker input { position:absolute; opacity:0; }
+.room-picker span, #guide-open { display:flex; align-items:center; justify-content:center; gap:8px; }
+.room-picker span { font-size:13px; padding:7px 10px; min-height:36px; color:#bfc5ce; background:#ffffff04; border:1px solid var(--line); border-radius:8px; }
+.room-picker svg, #guide-open svg, .guide-row svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.room-picker label:hover span { border-color:#ffffff55; }
+.room-picker input:checked + span { background:#ffb47712; border-color:#ffb47766; color:var(--accent); font-weight:600; }
+.room-picker input:focus-visible + span { outline:2px solid white; outline-offset:3px; }
+.room-picker svg { width:15px; height:15px; }
+#start { padding:10px 17px; gap:20px; font-size:14px; font-weight:650; border-radius:9px; }
+#start span { font-size:17px; }
+@media(pointer:coarse) { .room-picker span, #start { min-height:44px; } }
+#guide-open { margin-left:10px; font-size:13px; color:var(--accent); padding:8px; gap:5px; }
+#guide-ring {
+  position:fixed; pointer-events:none; z-index:100;
+  border:2px solid var(--accent); border-radius:16px;
+  box-shadow:0 0 0 100vmax #05080d91,0 0 18px #ffb47730;
+}
+#guide {
+  position:fixed; inset:auto; z-index:101; margin:0;
+  width:min(338px,calc(100vw - 24px)); max-height:calc(100dvh - 24px);
+  padding:16px 19px 18px; color:var(--ink); background:#1b1f26;
+  border:1px solid #ffffff26; border-radius:17px; box-shadow:0 12px 46px #0008;
+}
+.tour-head,.tour-nav { display:flex; align-items:center; justify-content:space-between; }
+#guide-progress { font-size:13px; font-weight:700; color:var(--accent); font-variant-numeric:tabular-nums; }
+#guide-close { padding:5px 7px; margin-right:-6px; font-size:12px; color:var(--muted); }
+#guide h2 { margin:8px 0 6px; font-size:19px; letter-spacing:-.035em; }
+#guide-body { margin:0 0 16px; font-size:14px; color:#ced2da; line-height:1.65; }
+.tour-nav button { padding:9px 16px; font-size:14px; }
+#guide-prev { border:1px solid var(--line); }
+#guide-next { color:#241d17; background:var(--accent); font-weight:700; }
+#guide-next:hover { background:#ffca9e; }
+@media(max-height:500px),(max-width:480px) {
+  #guide { width:min(280px,calc(100vw - 24px)); padding:10px 14px 12px; }
+  #guide h2 { font-size:16px; margin:3px 0; }
+  #guide-body { font-size:13px; margin-bottom:10px; line-height:1.5; }
+  .tour-nav button { padding:7px 13px; }
+}
+@media (max-width:760px) and (orientation:portrait) {
+  .landing { grid-template-rows:auto minmax(205px,1fr); }
+  .hero-copy { justify-self:center; padding:0; }
+  .hero-copy h1 { font-size:min(8vw,4.2vh); }
+  .hero-copy h1 br { display:none; }
+  .hero-copy .lede { margin:8px 0 14px; }
+  .room-picker { margin:0 auto 14px; gap:10px; }
+  .room-picker span { padding:9px; }
+  .preview-tag { left:0; }
+  .preview-size { right:0; }
+}
+@media (max-height:660px) and (orientation:landscape) {
+  .hero-copy { align-self:safe center; }
+  .hero-copy h1 { font-size:min(4vw,6vh); }
+  .room-picker { gap:8px; margin-bottom:12px; }
+  .room-picker span { padding:7px; }
+  .landing { padding-left:var(--pad); }
+}
+@media (max-width:590px) {
+  .editor-heading { flex-wrap:wrap; gap:4px; }
+  .editor-heading .room-options { margin-left:auto; }
+}

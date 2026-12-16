@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101216">
   <title>RoomFit · 기숙사 방 배치도</title>
-  <link rel="stylesheet" href="style.css">
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="style.css?v=room-preview-2">
+  <script src="app.js?v=room-preview-2" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -18,21 +18,40 @@
       <div class="hero-copy">
         <p class="eyebrow">3D 기숙사 플래너</p>
         <h1 id="intro-title">내 방 가구,<br>어디에 둘까<span>?</span></h1>
-        <p class="lede">무거운 가구를 옮기기 전에<br>기숙사 방에 맞는 배치를 찾아보세요.</p>
-        <button id="start" class="primary" type="button" disabled>내 방 꾸미기 <span aria-hidden="true">↗</span></button>
+        <p class="lede">내 방과 같은 구조를 골라 미리 확인하세요.</p>
+        <div class="room-picker">
+          <fieldset>
+            <legend>창문 수</legend>
+            <label><input type="radio" name="intro-windows" id="intro-1" value="1" checked><span><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="1"/><path d="M12 4v16M5 9h14"/></svg>1개</span></label>
+            <label><input type="radio" name="intro-windows" id="intro-2" value="2"><span><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="8" height="16" rx="1"/><rect x="14" y="4" width="8" height="16" rx="1"/><path d="M2 9h8m4 0h8"/></svg>2개</span></label>
+          </fieldset>
+          <fieldset>
+            <legend>욕실 위치 <small>현관에서 창문을 바라볼 때</small></legend>
+            <label><input type="radio" name="intro-side" id="intro-left" value="left" checked><span><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path fill="currentColor" d="M5 14h8v7H5z"/></svg>왼쪽</span></label>
+            <label><input type="radio" name="intro-side" id="intro-right" value="right"><span><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="2" width="16" height="20" rx="2"/><path fill="currentColor" d="M11 14h8v7h-8z"/></svg>오른쪽</span></label>
+          </fieldset>
+        </div>
+        <button id="start" class="primary" type="button" disabled>이 구조로 방 꾸미기 <span aria-hidden="true">↗</span></button>
         <p id="load-error" role="alert" hidden>3D 화면을 열 수 없어요. 브라우저 설정에서 그래픽 가속을 확인해 주세요.</p>
       </div>
       <div id="preview" class="preview">
-        <p class="preview-tag">2인실 · 왼쪽 욕실형</p>
+        <p class="preview-tag" id="room-summary" aria-live="polite">왼쪽 욕실형 · 창문 1개</p>
         <p class="preview-size">실내 280 × 731 cm</p>
       </div>
     </section>
     <section id="editor" class="editor" aria-labelledby="editor-title" hidden>
       <div class="editor-heading">
         <div><button type="button" id="back" class="back">← 처음으로</button>
-        <h1 id="editor-title" tabindex="-1">방 꾸미기</h1></div>
-        <div class="room-options">
+        <h1 id="editor-title" tabindex="-1">방 꾸미기</h1>
+          <button id="guide-open" type="button" aria-haspopup="dialog"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9 9a3 3 0 1 1 4 2.8q-1 .4-1 2.2M12 17v.3"/></svg>사용법</button></div>
+        <div id="tour-room-options" class="room-options">
           <button type="button" id="reset" class="reset">기본 배치 복원</button>
+          <label class="layout-label" for="window-count">
+            <select id="window-count" aria-label="창문 수">
+              <option value="1">창문 1개</option>
+              <option value="2">창문 2개</option>
+            </select>
+          </label>
         <label class="layout-label" for="layout">방 구조
           <select id="layout">
             <option value="left">왼쪽 욕실형</option>
@@ -43,19 +62,19 @@
       </div>
       <div class="workspace">
         <div id="viewport" class="viewport">
-          <div class="view-tools" role="group" aria-label="보기 방식">
+          <div id="tour-view-tools" class="view-tools" role="group" aria-label="보기 방식">
             <button id="view-3d" type="button" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7 12 2 21 7 21 17 12 22 3 17Z M3 7 12 12 21 7 M12 12V22"/></svg>3D</button>
             <button id="view-top" type="button" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3H21V21H3Z M10 3V13H3 M16 21V13H21"/></svg>위에서</button>
             <button id="view-ceiling" type="button" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8 12 3 22 8 12 13Z M12 13V18 M8 18H16L18 21H6Z"/></svg>천장</button>
             <button id="orbit" type="button" aria-label="3D 시점 90도 회전" title="3D 시점 90도 회전">↻ 시점</button>
           </div>
-          <div class="zoom-tools" role="group" aria-label="화면 확대와 축소">
+          <div id="tour-zoom-tools" class="zoom-tools" role="group" aria-label="화면 확대와 축소">
             <button id="zoom-out" type="button" aria-label="축소">−</button>
             <button id="zoom-reset" type="button" title="전체 보기" aria-label="전체 보기">100%</button>
             <button id="zoom-in" type="button" aria-label="확대">+</button>
           </div>
           <button id="pan" type="button" aria-pressed="false" hidden>화면 이동</button>
-          <details class="lights">
+          <details id="tour-lights" class="lights">
             <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 17C9 13 5 13 5 8A7 7 0 1 1 19 8C19 13 15 13 15 17Z M10 21H14"/></svg>조명</summary>
             <div><section><strong>복도 벽</strong><button type="button" id="light-living">거실</button><button type="button" id="light-hall">복도</button></section><section><strong>화장실 벽</strong><button type="button" id="light-vanity">세면대</button><button type="button" id="light-toilet">변기실</button><button type="button" id="light-shower">샤워부스</button></section></div>
           </details>
@@ -69,22 +88,22 @@
           <div id="inventory-body" inert>
             <button type="button" id="store-all"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8H21V21H3Z M2 3H22V8H2Z M9 12H15"/></svg> 모두 보관</button>
             <div class="add-items"><button type="button" id="add-bin">+ 쓰레기통</button><button type="button" id="add-basket">+ 빨래통</button></div>
-            <p>가구를 여기로 끌어 보관하고<br>방으로 끌어 다시 놓으세요.</p>
+            <p>보관함에 추가한 가구를<br>방으로 끌어 놓으세요.</p>
             <div id="empty-stock"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 15 21 11V20L12 23 3 20Z M12 15V23 M3 11 1 7 9 4 12 8 15 4 23 7 21 11 M3 11 12 8 21 11"/></svg>보관 중인 가구가 없습니다.</div>
             <div class="stock">
-              <div id="stock-0" hidden><button type="button" id="piece-0"><canvas id="icon-0" width="192" height="192" aria-hidden="true"></canvas><span>침대 1</span><small id="size-0"></small></button><button type="button" id="store-0"></button></div>
-              <div id="stock-1" hidden><button type="button" id="piece-1"><canvas id="icon-1" width="192" height="192" aria-hidden="true"></canvas><span>침대 2</span><small id="size-1"></small></button><button type="button" id="store-1"></button></div>
-              <div id="stock-2" hidden><button type="button" id="piece-2"><canvas id="icon-2" width="192" height="192" aria-hidden="true"></canvas><span>옷장 1</span><small id="size-2"></small></button><button type="button" id="store-2"></button></div>
-              <div id="stock-3" hidden><button type="button" id="piece-3"><canvas id="icon-3" width="192" height="192" aria-hidden="true"></canvas><span>옷장 2</span><small id="size-3"></small></button><button type="button" id="store-3"></button></div>
-              <div id="stock-4" hidden><button type="button" id="piece-4"><canvas id="icon-4" width="192" height="192" aria-hidden="true"></canvas><span>사물함 1</span><small id="size-4"></small></button><button type="button" id="store-4"></button></div>
-              <div id="stock-5" hidden><button type="button" id="piece-5"><canvas id="icon-5" width="192" height="192" aria-hidden="true"></canvas><span>사물함 2</span><small id="size-5"></small></button><button type="button" id="store-5"></button></div>
-              <div id="stock-6" hidden><button type="button" id="piece-6"><canvas id="icon-6" width="192" height="192" aria-hidden="true"></canvas><span>쓰레기통</span><small id="size-6"></small></button><button type="button" id="store-6"></button></div>
-              <div id="stock-7" hidden><button type="button" id="piece-7"><canvas id="icon-7" width="192" height="192" aria-hidden="true"></canvas><span>신발장</span><small id="size-7"></small></button><button type="button" id="store-7"></button></div>
-              <div id="stock-8" hidden><button type="button" id="piece-8"><canvas id="icon-8" width="192" height="192" aria-hidden="true"></canvas><span>파란 바구니</span><small id="size-8"></small></button><button type="button" id="store-8"></button></div>
+              <div id="stock-0" hidden><button type="button" id="piece-0"><canvas id="icon-0" width="192" height="192" aria-hidden="true"></canvas><span>침대 1</span><small id="size-0"></small></button><button type="button" class="delete-item" id="delete-0">삭제</button><button type="button" id="store-0"></button></div>
+              <div id="stock-1" hidden><button type="button" id="piece-1"><canvas id="icon-1" width="192" height="192" aria-hidden="true"></canvas><span>침대 2</span><small id="size-1"></small></button><button type="button" class="delete-item" id="delete-1">삭제</button><button type="button" id="store-1"></button></div>
+              <div id="stock-2" hidden><button type="button" id="piece-2"><canvas id="icon-2" width="192" height="192" aria-hidden="true"></canvas><span>옷장 1</span><small id="size-2"></small></button><button type="button" class="delete-item" id="delete-2">삭제</button><button type="button" id="store-2"></button></div>
+              <div id="stock-3" hidden><button type="button" id="piece-3"><canvas id="icon-3" width="192" height="192" aria-hidden="true"></canvas><span>옷장 2</span><small id="size-3"></small></button><button type="button" class="delete-item" id="delete-3">삭제</button><button type="button" id="store-3"></button></div>
+              <div id="stock-4" hidden><button type="button" id="piece-4"><canvas id="icon-4" width="192" height="192" aria-hidden="true"></canvas><span>사물함 1</span><small id="size-4"></small></button><button type="button" class="delete-item" id="delete-4">삭제</button><button type="button" id="store-4"></button></div>
+              <div id="stock-5" hidden><button type="button" id="piece-5"><canvas id="icon-5" width="192" height="192" aria-hidden="true"></canvas><span>사물함 2</span><small id="size-5"></small></button><button type="button" class="delete-item" id="delete-5">삭제</button><button type="button" id="store-5"></button></div>
+              <div id="stock-6" hidden><button type="button" id="piece-6"><canvas id="icon-6" width="192" height="192" aria-hidden="true"></canvas><span>쓰레기통</span><small id="size-6"></small></button><button type="button" class="delete-item" id="delete-6">삭제</button><button type="button" id="store-6"></button></div>
+              <div id="stock-7" hidden><button type="button" id="piece-7"><canvas id="icon-7" width="192" height="192" aria-hidden="true"></canvas><span>신발장</span><small id="size-7"></small></button><button type="button" class="delete-item" id="delete-7">삭제</button><button type="button" id="store-7"></button></div>
+              <div id="stock-8" hidden><button type="button" id="piece-8"><canvas id="icon-8" width="192" height="192" aria-hidden="true"></canvas><span>파란 바구니</span><small id="size-8"></small></button><button type="button" class="delete-item" id="delete-8">삭제</button><button type="button" id="store-8"></button></div>
             </div>
           </div>
         </aside>
-        <aside class="controls" aria-label="선택한 물건 조작">
+        <aside id="tour-controls" class="controls" aria-label="선택한 물건 조작">
           <div class="selection-info">
             <strong id="selection">물건을 클릭하세요</strong>
             <p id="status" class="status" role="status"></p>
@@ -96,6 +115,7 @@
           </select>
           <div id="actions" hidden>
             <div id="placement" hidden>
+              <button type="button" id="delete-selected" class="delete-item" aria-keyshortcuts="Delete">삭제</button>
               <strong id="interaction-key" hidden></strong>
               <button type="button" data-move="-10,0" aria-label="왼쪽 이동">←</button>
               <button type="button" data-move="0,-10" aria-label="창문 쪽 이동">↑</button>
@@ -134,8 +154,46 @@
           </div>
         </aside>
       </div>
-      <p class="footnote">실내 280 × 731 cm · 도면에 없는 높이는 추정값입니다.</p>
+      <p class="footnote">Ctrl+Z 실행 취소 · Ctrl+Shift+Z 다시 실행 · Ctrl+C 복사 · Ctrl+V 옆에 붙여넣기</p>
     </section>
   </main>
+  <div id="guide-ring" aria-hidden="true" hidden></div>
+  <dialog id="guide" aria-labelledby="guide-title" aria-describedby="guide-body">
+    <div class="tour-head">
+      <span id="guide-progress"></span>
+      <button type="button" id="guide-close">건너뛰기</button>
+    </div>
+    <div aria-live="polite" aria-atomic="true">
+      <h2 id="guide-title"></h2>
+      <p id="guide-body"></p>
+    </div>
+    <div class="tour-nav">
+      <button type="button" id="guide-prev">이전</button>
+      <button type="button" id="guide-next" autofocus>다음 →</button>
+    </div>
+  </dialog>
+  <dialog id="delete-dialog" aria-labelledby="delete-title" aria-describedby="delete-description">
+    <div class="delete-content">
+      <h2 id="delete-title">가구를 삭제하시겠어요?</h2>
+      <div class="delete-preview">
+        <canvas id="delete-icon" width="192" height="192" aria-hidden="true"></canvas>
+        <div><strong id="delete-name"></strong><small id="delete-size"></small></div>
+      </div>
+      <p id="delete-description">삭제 후 <kbd>Ctrl</kbd> + <kbd>Z</kbd>로 되돌릴 수 있어요.</p>
+      <div class="delete-buttons">
+        <button type="button" id="delete-cancel" autofocus>취소</button>
+        <button type="button" id="delete-accept"><svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg>삭제하기</button>
+      </div>
+    </div>
+  </dialog>
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      const error = document.getElementById("load-error");
+      if (document.getElementById("start").disabled && error.hidden) {
+        error.textContent = "방을 불러오지 못했어요. Ctrl + Shift + R로 새로고침해 주세요.";
+        error.hidden = false;
+      }
+    });
+  </script>
 </body>
 </html>
