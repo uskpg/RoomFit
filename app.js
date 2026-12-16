@@ -113,6 +113,7 @@ THE SOFTWARE.
   const mirror = (item) => ({ ...item, x: ROOM.width - item.x, turn: -item.turn });
   defaults.push({ name: "신발장", type: "shoe", x: shoeCabinet.x, z: shoeCabinet.z,
     width: shoeWidth, depth: cabinetDepth, turn: -4 });
+  defaults.push({name:"파란 바구니",type:"basket",width:44,depth:34,x:26,z:224,turn:0});
   const layouts = {
     left: defaults.map((item) => ({ ...item })),
     right: defaults.map(mirror)
@@ -2008,12 +2009,77 @@ THE SOFTWARE.
     layers.flat.position.set(0,layers.spread.visible?66:61,layers.spread.visible?-34:-72);
   }
 
+  function buildBasket(group,{width,depth}) {
+    group.name="파란 바구니";
+    const blue=material(0x4168aa,{roughness:.38});
+    const rim=material(0x507cc4,{roughness:.27});
+    const a=width/2-.9, b=depth/2-.9, radius=3.5, wall=.38;
+    const height=16;
+    // 위로 갈수록 넓어지는 몸체. 모서리와 통풍구에도 같은 기울기를 준다.
+    function shell(shape,thickness,rotate,offset) {
+      const g=new THREE.ExtrudeGeometry(shape,{depth:thickness,bevelEnabled:false,curveSegments:8});
+      rotate(g);
+      g.translate(...offset);
+      const p=g.attributes.position;
+      for(let i=0;i<p.count;i++){
+        const scale=.88+.12*p.getY(i)/height;
+        p.setXYZ(i,p.getX(i)*scale,p.getY(i),p.getZ(i)*scale);
+      }
+      g.computeVertexNormals();
+      fitting(group,g,blue,0,0,0);
+    }
+    for(let side=0;side<4;side++){
+      const half=(side%2?b:a)-radius;
+      const face=new THREE.Shape();
+      face.moveTo(-half,.35);
+      face.lineTo(half,.35);
+      face.lineTo(half,height);
+      face.lineTo(-half,height);
+      face.closePath();
+      const count=Math.floor(2*half/1.55);
+      for(let i=0;i<count;i++){
+        const x=half*((2*i+1)/count-1);
+        const slot=new THREE.Path();
+        slot.absarc(x,1.55,.28,Math.PI,2*Math.PI,false);
+        slot.absarc(x,14.15,.28,0,Math.PI,false);
+        slot.closePath();
+        face.holes.push(slot);
+      }
+      const angle=side*Math.PI/2;
+      shell(face,wall,g=>g.rotateY(angle),[Math.sin(angle)*(a-wall),0,Math.cos(angle)*(b-wall)]);
+      const corner=new THREE.Shape();
+      corner.absarc(0,0,radius,0,Math.PI/2,false);
+      corner.absarc(0,0,radius-wall,Math.PI/2,0,true);
+      corner.closePath();
+      shell(corner,height-.35,g=>g.rotateX(-Math.PI/2).rotateY(angle),
+        [Math.sign(Math.cos(angle+Math.PI/4))*(a-radius),.35,
+         -Math.sign(Math.sin(angle+Math.PI/4))*(b-radius)]);
+    }
+    function rounded(path,x,z,r) {
+      for(let i=0;i<4;i++){
+        const t=i*Math.PI/2;
+        path.absarc(i===0||i===3?x-r:r-x,i<2?z-r:r-z,r,t,t+Math.PI/2,false);
+      }
+      path.closePath();
+      return path;
+    }
+    const base=rounded(new THREE.Shape(),a,b,radius);
+    shell(base,.58,g=>g.rotateX(-Math.PI/2),[0,0,0]);
+    const lip=rounded(new THREE.Shape(),a+.64,b+.64,radius+.64);
+    lip.holes.push(rounded(new THREE.Path(),a-.18,b-.18,radius-.18));
+    const band=new THREE.ExtrudeGeometry(lip,{depth:1.24,bevelThickness:.24,
+      bevelSize:.24,bevelSegments:4,curveSegments:10});
+    fitting(group,band.rotateX(-Math.PI/2),rim,0,15.5,0);
+  }
+
   function buildFurniture(item, index) {
     const group = new THREE.Group();
     const { width, depth } = item;
     group.userData.index = index;
     if (item.type === "shoe") {
       buildShoeCabinet(group);
+    } else if (item.type === "basket") {
+      buildBasket(group,item);
     } else if (item.type === "bin") {
       buildBin(group);
     } else if (item.type === "bed") {
