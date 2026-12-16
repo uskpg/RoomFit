@@ -3,28 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f7f2">
-  <title>기숙사 방 배치도</title>
+  <meta name="theme-color" content="#101216">
+  <title>RoomFit · 기숙사 방 배치도</title>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
 <body>
   <header class="site-header">
-    <div class="brand"><span class="brand-icon" aria-hidden="true"></span> 기숙사 방 배치도</div>
+    <div class="brand"><span class="brand-icon" aria-hidden="true"></span><span>Room<b>Fit</b></span></div>
     <span class="school">대덕소프트웨어마이스터고 · 2인실</span>
   </header>
   <main>
     <section id="landing" class="landing" aria-labelledby="intro-title">
       <div class="hero-copy">
-        <p class="eyebrow">대덕소마고 기숙사</p>
-        <h1 id="intro-title">내 방 가구,<br>어디에 둘까?</h1>
-        <p class="lede">침대, 옷장, 사물함을 3D로 옮겨 보세요.<br>가구를 움직이기 전에 방 배치를 확인할 수 있어요.</p>
-        <button id="start" class="primary" type="button" disabled>방 꾸미기 <span aria-hidden="true">↗</span></button>
+        <p class="eyebrow">3D 기숙사 플래너</p>
+        <h1 id="intro-title">내 방 가구,<br>어디에 둘까<span>?</span></h1>
+        <p class="lede">무거운 가구를 옮기기 전에<br>기숙사 방에 맞는 배치를 찾아보세요.</p>
+        <button id="start" class="primary" type="button" disabled>내 방 꾸미기 <span aria-hidden="true">↗</span></button>
         <p id="load-error" role="alert" hidden>3D 화면을 열 수 없어요. 브라우저 설정에서 그래픽 가속을 확인해 주세요.</p>
       </div>
       <div id="preview" class="preview">
         <p class="preview-tag">2인실 · 왼쪽 욕실형</p>
-        <p class="preview-size">실내 260 × 590 cm</p>
+        <p class="preview-size">실내 280 × 731 cm</p>
       </div>
     </section>
     <section id="editor" class="editor" aria-labelledby="editor-title" hidden>
@@ -43,6 +43,7 @@
           <div class="view-tools" role="group" aria-label="보기 방식">
             <button id="view-3d" type="button" aria-pressed="true">3D</button>
             <button id="view-top" type="button" aria-pressed="false">위에서</button>
+            <button id="view-ceiling" type="button" aria-pressed="false">천장</button>
             <button id="orbit" type="button" aria-label="3D 시점 90도 회전" title="3D 시점 90도 회전">↻ 시점</button>
           </div>
           <div class="zoom-tools" role="group" aria-label="화면 확대와 축소">
@@ -51,36 +52,79 @@
             <button id="zoom-in" type="button" aria-label="확대">+</button>
           </div>
           <button id="pan" type="button" aria-pressed="false" hidden>화면 이동</button>
-          <p id="hint" class="view-hint">가구를 끌어 배치 · 빈 곳을 끌어 시점 회전</p>
+          <details class="lights">
+            <summary>조명</summary>
+            <div><section><strong>복도 벽</strong><button type="button" id="light-living">거실</button><button type="button" id="light-hall">복도</button></section><section><strong>화장실 벽</strong><button type="button" id="light-vanity">세면대</button><button type="button" id="light-toilet">변기실</button><button type="button" id="light-shower">샤워부스</button></section></div>
+          </details>
+          <p id="hint" class="view-hint"></p>
         </div>
-        <aside class="controls" aria-label="가구 배치 도구">
-          <div>
-            <h2>가구 선택</h2>
-            <div id="furniture-list" class="furniture-list" role="group" aria-label="가구 목록"></div>
+        <aside id="inventory" aria-label="가구 보관함">
+          <header><strong>가구 보관함</strong><span id="stored-count"></span></header>
+          <p>가구를 여기로 끌어 보관하고<br>방으로 끌어 다시 놓으세요.</p>
+          <div id="empty-stock">보관 중인 가구가 없습니다.</div>
+          <div class="stock">
+            <div id="stock-0" hidden><button type="button" id="piece-0"><canvas id="icon-0" width="192" height="192" aria-hidden="true"></canvas><span>침대 1</span><small id="size-0"></small></button><button type="button" id="store-0"></button></div>
+            <div id="stock-1" hidden><button type="button" id="piece-1"><canvas id="icon-1" width="192" height="192" aria-hidden="true"></canvas><span>침대 2</span><small id="size-1"></small></button><button type="button" id="store-1"></button></div>
+            <div id="stock-2" hidden><button type="button" id="piece-2"><canvas id="icon-2" width="192" height="192" aria-hidden="true"></canvas><span>옷장 1</span><small id="size-2"></small></button><button type="button" id="store-2"></button></div>
+            <div id="stock-3" hidden><button type="button" id="piece-3"><canvas id="icon-3" width="192" height="192" aria-hidden="true"></canvas><span>옷장 2</span><small id="size-3"></small></button><button type="button" id="store-3"></button></div>
+            <div id="stock-4" hidden><button type="button" id="piece-4"><canvas id="icon-4" width="192" height="192" aria-hidden="true"></canvas><span>사물함 1</span><small id="size-4"></small></button><button type="button" id="store-4"></button></div>
+            <div id="stock-5" hidden><button type="button" id="piece-5"><canvas id="icon-5" width="192" height="192" aria-hidden="true"></canvas><span>사물함 2</span><small id="size-5"></small></button><button type="button" id="store-5"></button></div>
+            <div id="stock-6" hidden><button type="button" id="piece-6"><canvas id="icon-6" width="192" height="192" aria-hidden="true"></canvas><span>쓰레기통</span><small id="size-6"></small></button><button type="button" id="store-6"></button></div>
+            <div id="stock-7" hidden><button type="button" id="piece-7"><canvas id="icon-7" width="192" height="192" aria-hidden="true"></canvas><span>신발장</span><small id="size-7"></small></button><button type="button" id="store-7"></button></div>
           </div>
-          <div class="adjust">
-            <h2 id="selection">배치 조정</h2>
-            <button type="button" id="door" class="reset" hidden>문 열기</button>
-            <div class="adjust-row"><span>이동 <small>10 cm</small></span>
-              <div class="directions" role="group" aria-label="가구 이동">
-                <button type="button" data-move="0,-10" aria-label="창문 방향으로 이동">↑</button>
-                <button type="button" data-move="-10,0" aria-label="왼쪽으로 이동">←</button>
-                <button type="button" data-move="0,10" aria-label="현관 방향으로 이동">↓</button>
-                <button type="button" data-move="10,0" aria-label="오른쪽으로 이동">→</button>
-              </div>
-            </div>
-            <div class="adjust-row"><span>회전 <small>22.5°</small></span>
-              <div class="rotate" role="group" aria-label="가구 회전">
-                <button type="button" data-turn="-1" aria-label="시계 반대 방향으로 회전">↶</button>
-                <button type="button" data-turn="1" aria-label="시계 방향으로 회전">↷</button>
-              </div>
-            </div>
+        </aside>
+        <aside class="controls" aria-label="선택한 물건 조작">
+          <div class="selection-info">
+            <strong id="selection">물건을 클릭하세요</strong>
             <p id="status" class="status" role="status"></p>
           </div>
-          <button type="button" id="reset" class="reset">기본 배치로 되돌리기</button>
+          <select id="wall-mode" aria-label="내부 벽 투명도">
+            <option value="auto">내부 벽 · 자동</option>
+            <option value="on">내부 벽 · 투명 ON</option>
+            <option value="off">내부 벽 · 투명 OFF</option>
+          </select>
+          <div id="actions" hidden>
+            <div id="placement" hidden>
+              <button type="button" id="store-selected">보관</button>
+              <button type="button" data-move="-10,0" aria-label="왼쪽 이동">←</button>
+              <button type="button" data-move="0,-10" aria-label="창문 쪽 이동">↑</button>
+              <button type="button" data-move="0,10" aria-label="현관 쪽 이동">↓</button>
+              <button type="button" data-move="10,0" aria-label="오른쪽 이동">→</button>
+              <span>이동</span>
+              <button type="button" data-turn="-1">Q ↶</button>
+              <button type="button" data-turn="1">R ↷</button>
+              <span>회전</span>
+            </div>
+            <label id="bedding-controls" hidden>침구
+              <select id="bedding-style" aria-label="침구 스타일">
+                <option value="quilt">라이트 그레이 누빔</option>
+                <option value="check">그레이 체크</option>
+                <option value="sage">세이지 그린</option>
+                <option value="stripe">네이비 스트라이프</option>
+                <option value="rose">로즈 베이지</option>
+              </select>
+            </label>
+            <select id="duvet" aria-label="이불 상태" hidden>
+              <option value="fold">이불 접기</option>
+              <option value="spread">이불 펼치기</option>
+              <option value="off">이불 빼기</option>
+            </select>
+            <button type="button" id="bin-lid" hidden>뚜껑 빼기</button>
+            <button type="button" id="lid" hidden>뚜껑 열기</button>
+            <button type="button" id="flush" hidden>물 내리기</button>
+            <button type="button" id="tap" hidden>세면대 켜기</button>
+            <button type="button" id="spray" hidden>샤워기 켜기</button>
+            <button type="button" id="restroom-door" hidden>화장실 문 열기</button>
+            <button type="button" id="blind-toggle" hidden>블라인드 내리기</button>
+            <button type="button" id="window-slide" hidden>창문 열기</button>
+            <button type="button" id="shower-door" hidden>샤워실 문 열기</button>
+            <button type="button" id="confirm">Enter 배치</button>
+            <button type="button" id="cancel">Esc 취소</button>
+          </div>
+          <button type="button" id="reset" class="reset">기본 배치 복원</button>
         </aside>
       </div>
-      <p class="footnote">도면 기준 260 × 590 cm · 도면에 없는 높이는 추정값입니다.</p>
+      <p class="footnote">실내 280 × 731 cm · 도면에 없는 높이는 추정값입니다.</p>
     </section>
   </main>
 </body>
